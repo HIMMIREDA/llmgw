@@ -34,3 +34,6 @@ config.yaml
 # Editor/IDE
 .idea/
 # .vscode/
+
+# Build output
+bin/

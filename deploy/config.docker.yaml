@@ -1,0 +1,6 @@
+# Config baked into the Docker image. Binds on all interfaces so the
+# port is reachable from outside the container (localhost would not be).
+server:
+  host: 0.0.0.0
+  port: 8080
+  readHeaderTimeout: 5 # in seconds
