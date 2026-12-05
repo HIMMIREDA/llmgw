@@ -1,0 +1,4 @@
+server:
+  host: localhost
+  port: 8080
+  readHeaderTimeout: 5 # in seconds
