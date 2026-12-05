@@ -1,0 +1,33 @@
+version: "2"
+
+linters:
+  # "standard" = errcheck, govet, ineffassign, staticcheck, unused
+  default: standard
+  enable:
+    - bodyclose     # forgotten resp.Body.Close() on HTTP clients
+    - errorlint     # use errors.Is / errors.As instead of == on wrapped errors
+    - gosec         # security checks, e.g. http.Server without ReadHeaderTimeout
+    - misspell
+    - noctx         # outbound HTTP requests must carry a context
+    - revive        # style: naming, exported comments, etc.
+    - unconvert
+  settings:
+    gosec:
+      excludes:
+        - G304 # reading a file path from config/env is intended (operator controls it)
+        - G703 # same thing, reported by the taint analyzer
+    revive:
+      rules:
+        - name: exported
+          disabled: true # doc comments on every exported name: too noisy for now
+  exclusions:
+    presets:
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters: [gosec, noctx] # httptest.NewRequest without a context is fine in tests
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

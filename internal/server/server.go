@@ -20,7 +20,8 @@ func New(options ...OptionFunc) *Server {
 	router := NewRouter()
 	s := &Server{
 		server: &http.Server{
-			Handler: router,
+			Handler:           router,
+			ReadHeaderTimeout: 5 * time.Second,
 		},
 		mux: router,
 	}
