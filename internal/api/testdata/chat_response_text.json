@@ -1,0 +1,14 @@
+{
+  "id": "chatcmpl-def456",
+  "object": "chat.completion",
+  "created": 1764982801,
+  "model": "gpt-4o-mini",
+  "choices": [
+    {
+      "index": 0,
+      "message": { "role": "assistant", "content": "It is 7°C and raining in Paris, and 12°C and clear in Tokyo." },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": { "prompt_tokens": 140, "completion_tokens": 21, "total_tokens": 161 }
+}
