@@ -15,7 +15,7 @@ import (
 )
 
 func run() error {
-	conf, err := config.LoadConfig()
+	conf, err := config.Load(os.Getenv("CONFIG_PATH"))
 	if err != nil {
 		return err
 	}

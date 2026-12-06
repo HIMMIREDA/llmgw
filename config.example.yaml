@@ -1,4 +1,17 @@
 server:
   host: localhost
   port: 8080
-  readHeaderTimeout: 5 # in seconds
+  readHeaderTimeout: 5 # seconds
+providers:
+  mock: {}
+  # openai:
+  #   baseURL: https://api.openai.com/v1
+  #   apiKeyEnv: OPENAI_API_KEY
+  #   timeout: 30s
+routes:
+  mock-model: [mock]
+  # gpt-4o-mini: [openai, mock]
+prices:
+  mock-model: { input: 0, output: 0 }
+clientKeys:
+  - { name: local-dev, key: sk-llmgw-dev-123 }
