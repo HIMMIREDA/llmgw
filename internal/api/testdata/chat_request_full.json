@@ -1,0 +1,74 @@
+{
+  "model": "gpt-4o-mini",
+  "messages": [
+    {
+      "role": "developer",
+      "content": "You are a weather assistant. Always use the tools."
+    },
+    {
+      "role": "user",
+      "content": "What's the weather in Paris and in Tokyo right now?"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_paris_01",
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "arguments": "{\"city\":\"Paris\",\"unit\":\"celsius\"}"
+          }
+        },
+        {
+          "id": "call_tokyo_02",
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "arguments": "{\"city\":\"Tokyo\",\"unit\":\"celsius\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_paris_01",
+      "content": "{\"temp\":7,\"condition\":\"rain\"}"
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_tokyo_02",
+      "content": "{\"temp\":12,\"condition\":\"clear\"}"
+    }
+  ],
+  "temperature": 0,
+  "max_completion_tokens": 512,
+  "stream": true,
+  "stream_options": {
+    "include_usage": true
+  },
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "get_weather",
+        "description": "Get the current weather for a city",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "city": { "type": "string" },
+            "unit": { "type": "string", "enum": ["celsius", "fahrenheit"] }
+          },
+          "required": ["city"],
+          "additionalProperties": false
+        },
+        "strict": true
+      }
+    }
+  ],
+  "tool_choice": "auto",
+  "parallel_tool_calls": true,
+  "safety_identifier": "user-hash-4f2a",
+  "prompt_cache_key": "weather-bot-v1"
+}

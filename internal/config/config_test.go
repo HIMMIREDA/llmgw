@@ -1,0 +1,159 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const validYAML = `
+server:
+  host: localhost
+  port: 8080
+  readHeaderTimeout: 5
+providers:
+  openai:
+    baseURL: https://api.openai.com/v1
+    apiKeyEnv: TEST_OPENAI_KEY
+    timeout: 30s
+  mock: {}
+routes:
+  gpt-4o-mini: [openai, mock]
+prices:
+  gpt-4o-mini: { input: 0.15, output: 0.60 }
+clientKeys:
+  - { name: dev, key: sk-llmgw-test-123 }
+`
+
+func TestParseValid(t *testing.T) {
+	t.Setenv("TEST_OPENAI_KEY", "sk-test-123")
+
+	cfg, err := Parse([]byte(validYAML))
+	require.NoError(t, err)
+
+	assert.Equal(t, 8080, cfg.Server.Port)
+	assert.Equal(t, 30*time.Second, cfg.Providers["openai"].Timeout, `"30s" must decode into a time.Duration`)
+	assert.Equal(t, []string{"openai", "mock"}, cfg.Routes["gpt-4o-mini"], "route order is the fallback order")
+	assert.InDelta(t, 0.60, cfg.Prices["gpt-4o-mini"].Output, 1e-9)
+	require.Len(t, cfg.ClientKeys, 1)
+	assert.Equal(t, "dev", cfg.ClientKeys[0].Name)
+}
+
+func TestParseInvalid(t *testing.T) {
+	tests := []struct {
+		name    string
+		yaml    string // validYAML with one change
+		setKey  bool   // whether TEST_OPENAI_KEY is set
+		wantErr []string
+	}{
+		{
+			name:    "port too high",
+			yaml:    strings.Replace(validYAML, "port: 8080", "port: 70000", 1),
+			setKey:  true,
+			wantErr: []string{"server.port"},
+		},
+		{
+			name:    "port zero",
+			yaml:    strings.Replace(validYAML, "port: 8080", "port: 0", 1),
+			setKey:  true,
+			wantErr: []string{"server.port"},
+		},
+		{
+			name:    "readHeaderTimeout zero",
+			yaml:    strings.Replace(validYAML, "readHeaderTimeout: 5", "readHeaderTimeout: 0", 1),
+			setKey:  true,
+			wantErr: []string{"server.readHeaderTimeout"},
+		},
+		{
+			name:    "route to unknown provider",
+			yaml:    strings.Replace(validYAML, "[openai, mock]", "[openia, mock]", 1),
+			setKey:  true,
+			wantErr: []string{`routes.gpt-4o-mini: unknown provider "openia"`},
+		},
+		{
+			name:    "route with no providers",
+			yaml:    strings.Replace(validYAML, "[openai, mock]", "[]", 1),
+			setKey:  true,
+			wantErr: []string{"routes.gpt-4o-mini: needs at least one provider"},
+		},
+		{
+			name:    "api key env var not set",
+			yaml:    validYAML,
+			setKey:  false,
+			wantErr: []string{"providers.openai: env var TEST_OPENAI_KEY is not set"},
+		},
+		{
+			name:    "apiKeyEnv missing",
+			yaml:    strings.Replace(validYAML, "    apiKeyEnv: TEST_OPENAI_KEY\n", "", 1),
+			setKey:  true,
+			wantErr: []string{"providers.openai.apiKeyEnv: required"},
+		},
+		{
+			name:    "provider timeout missing",
+			yaml:    strings.Replace(validYAML, "    timeout: 30s\n", "", 1),
+			setKey:  true,
+			wantErr: []string{"providers.openai.timeout"},
+		},
+		{
+			name:    "unknown field (typo)",
+			yaml:    strings.Replace(validYAML, "readHeaderTimeout: 5", "readHeaderTimout: 5", 1),
+			setKey:  true,
+			wantErr: []string{"readHeaderTimout"},
+		},
+		{
+			name:    "bad duration",
+			yaml:    strings.Replace(validYAML, "timeout: 30s", "timeout: soon", 1),
+			setKey:  true,
+			wantErr: []string{"decode config file"},
+		},
+		{
+			name:   "two problems reported together",
+			yaml:   strings.Replace(strings.Replace(validYAML, "port: 8080", "port: 0", 1), "[openai, mock]", "[openia]", 1),
+			setKey: true,
+			wantErr: []string{
+				"server.port",
+				`unknown provider "openia"`,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.setKey {
+				t.Setenv("TEST_OPENAI_KEY", "sk-test-123")
+			} else {
+				t.Setenv("TEST_OPENAI_KEY", "")
+			}
+
+			_, err := Parse([]byte(tt.yaml))
+			require.Error(t, err)
+			for _, want := range tt.wantErr {
+				assert.ErrorContains(t, err, want)
+			}
+		})
+	}
+}
+
+func TestLoad(t *testing.T) {
+	t.Setenv("TEST_OPENAI_KEY", "sk-test-123")
+
+	t.Run("reads a file", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "config.yaml") // auto-deleted after the test
+		require.NoError(t, os.WriteFile(path, []byte(validYAML), 0o600))
+
+		cfg, err := Load(path)
+		require.NoError(t, err)
+		assert.Equal(t, 8080, cfg.Server.Port)
+	})
+
+	t.Run("missing file", func(t *testing.T) {
+		_, err := Load(filepath.Join(t.TempDir(), "nope.yaml"))
+		require.Error(t, err)
+		assert.ErrorIs(t, err, os.ErrNotExist, "Load must wrap the os error so callers can use errors.Is")
+	})
+}
