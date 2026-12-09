@@ -11,11 +11,42 @@ import (
 	"time"
 
 	config "github.com/HIMMIREDA/llmgw/internal/config"
+	"github.com/HIMMIREDA/llmgw/internal/provider"
+	"github.com/HIMMIREDA/llmgw/internal/provider/factory"
 	"github.com/HIMMIREDA/llmgw/internal/server"
 )
 
+func buildModelProviders(conf config.Config) (map[string][]provider.Provider, error) {
+	var providers = make(map[string]provider.Provider)
+	var models = make(map[string][]provider.Provider)
+
+	for providerName, providerConf := range conf.Providers {
+		p, err := factory.NewProvider(providerName, providerConf)
+		if err != nil {
+			return models, err
+		}
+		providers[providerName] = p
+	}
+	for modelName, providerNames := range conf.Routes {
+		for _, providerName := range providerNames {
+			p, ok := providers[providerName]
+			if !ok {
+				return models, fmt.Errorf("routes.%s: unknown provider %q", modelName, providerName)
+			}
+			models[modelName] = append(models[modelName], p)
+		}
+	}
+	return models, nil
+}
+
 func run() error {
 	conf, err := config.Load(os.Getenv("CONFIG_PATH"))
+	if err != nil {
+		return err
+	}
+
+	modelProviders, err := buildModelProviders(conf)
+
 	if err != nil {
 		return err
 	}
@@ -24,6 +55,7 @@ func run() error {
 	httpserver := server.New(
 		server.WithAddr(addr),
 		server.WithReadHeaderTimeout(conf.Server.ReadHeaderTimeout),
+		server.WithModelProviders(modelProviders),
 	)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
