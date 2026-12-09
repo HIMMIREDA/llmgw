@@ -4,13 +4,17 @@ server:
   readHeaderTimeout: 5 # seconds
 providers:
   mock: {}
-  # openai:
-  #   baseURL: https://api.openai.com/v1
-  #   apiKeyEnv: OPENAI_API_KEY
-  #   timeout: 30s
+#  openai:
+#   baseURL: http://localhost:1234/v1
+#   apiKeyEnv: OPENAI_API_KEY
+#   timeout: 120s
+#  anthropic:
+#    baseURL: http://localhost:1234/v1
+#    apiKeyEnv: ANTHROPIC_API_KEY
+#    timeout: 120s
 routes:
   mock-model: [mock]
-  # gpt-4o-mini: [openai, mock]
+#  claude-haiku-5-5: [anthropic]
 prices:
   mock-model: { input: 0, output: 0 }
 clientKeys:
