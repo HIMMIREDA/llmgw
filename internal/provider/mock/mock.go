@@ -1,0 +1,56 @@
+// Package mock is a fake provider for local dev and tests: it echoes the
+// request back without calling any API.
+package mock
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/HIMMIREDA/llmgw/internal/api"
+	"github.com/HIMMIREDA/llmgw/internal/provider"
+)
+
+const ProviderName = "mock"
+
+var _ provider.Provider = (*Provider)(nil)
+
+type Provider struct{}
+
+func New() *Provider {
+	return &Provider{}
+}
+
+func (p *Provider) Chat(_ context.Context, req api.ChatRequest) (api.ChatResponse, error) {
+	var input strings.Builder
+	for _, m := range req.Messages {
+		input.WriteString(m.Content.String())
+		input.WriteString("\n")
+	}
+	reply := "mock reply to: " + input.String()
+
+	// Rough estimate: ~4 characters per token.
+	promptTokens := input.Len() / 4
+	completionTokens := len(reply) / 4
+
+	return api.ChatResponse{
+		ID:      "mock-1",
+		Created: time.Now().Unix(),
+		Object:  "chat.completion",
+		Model:   req.Model,
+		Choices: []api.Choice{{
+			Index:        0,
+			Message:      api.Message{Role: api.RoleAssistant, Content: api.Content{Text: reply}},
+			FinishReason: api.FinishStop,
+		}},
+		Usage: api.Usage{
+			PromptTokens:     promptTokens,
+			CompletionTokens: completionTokens,
+			TotalTokens:      promptTokens + completionTokens,
+		},
+	}, nil
+}
+
+func (p *Provider) Name() string {
+	return ProviderName
+}

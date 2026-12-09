@@ -4,3 +4,11 @@ server:
   host: 0.0.0.0
   port: 8080
   readHeaderTimeout: 5 # in seconds
+providers:
+  mock: {}
+routes:
+  mock-model: [mock]
+prices:
+  mock-model: { input: 0, output: 0 }
+clientKeys:
+  - { name: docker-dev, key: sk-llmgw-dev-123 } # dev-only key, replace in real deployments
