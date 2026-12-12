@@ -2,13 +2,17 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
+	"slices"
 
 	"github.com/HIMMIREDA/llmgw/internal/api"
 )
 
 type Provider interface {
 	Name() string
+	Type() Type
 	Chat(ctx context.Context, req api.ChatRequest) (api.ChatResponse, error)
 }
 
@@ -18,6 +22,31 @@ type Error struct {
 	Message    string
 }
 
+type Type string
+
 func (e Error) Error() string {
 	return fmt.Sprintf("provider: %s, statusCode: %d, message: %s", e.Provider, e.StatusCode, e.Message)
+}
+
+func IsRetryable(err error) bool {
+	providerError := &Error{}
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+
+	if !errors.As(err, &providerError) {
+		return true
+	}
+
+	retryableStatusCodes := []int{
+		http.StatusRequestTimeout,
+		http.StatusTooManyRequests,
+		http.StatusUnauthorized,
+		http.StatusForbidden,
+	}
+	if slices.Contains(retryableStatusCodes, providerError.StatusCode) || providerError.StatusCode >= http.StatusInternalServerError {
+		return true
+	}
+
+	return false
 }

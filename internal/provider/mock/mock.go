@@ -11,14 +11,18 @@ import (
 	"github.com/HIMMIREDA/llmgw/internal/provider"
 )
 
-const ProviderName = "mock"
+const ProviderType provider.Type = "mock"
 
 var _ provider.Provider = (*Provider)(nil)
 
-type Provider struct{}
+type Provider struct {
+	name string
+}
 
-func New() *Provider {
-	return &Provider{}
+func New(name string) *Provider {
+	return &Provider{
+		name,
+	}
 }
 
 func (p *Provider) Chat(_ context.Context, req api.ChatRequest) (api.ChatResponse, error) {
@@ -51,6 +55,10 @@ func (p *Provider) Chat(_ context.Context, req api.ChatRequest) (api.ChatRespons
 	}, nil
 }
 
+func (p *Provider) Type() provider.Type {
+	return ProviderType
+}
+
 func (p *Provider) Name() string {
-	return ProviderName
+	return p.name
 }

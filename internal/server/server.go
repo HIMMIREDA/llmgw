@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 var _ http.Handler = (*Server)(nil)
 
 type Server struct {
+	logger         *slog.Logger
 	server         *http.Server
 	mux            *http.ServeMux
 	modelProviders map[string][]provider.Provider
@@ -28,6 +30,7 @@ type OptionFunc func(*Server)
 
 func New(options ...OptionFunc) *Server {
 	s := &Server{
+		logger: slog.Default(),
 		server: &http.Server{
 			Handler:           nil,
 			ReadHeaderTimeout: 5 * time.Second,
