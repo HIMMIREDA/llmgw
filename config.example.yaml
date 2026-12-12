@@ -4,10 +4,15 @@ server:
   readHeaderTimeout: 5 # seconds
 providers:
   mock: {}
-#  openai:
+#  openai:                 # no need for type "openai"  provider name is supported
 #   baseURL: http://localhost:1234/v1
 #   apiKeyEnv: OPENAI_API_KEY
 #   timeout: 120s
+#  openrouter:
+#    type: openai       # optional fallsback to providerName
+#    baseURL: http://localhost:1234/v1
+#    apiKeyEnv: OPENROUTER_API_KEY
+#    timeout: 120s
 #  anthropic:
 #    baseURL: http://localhost:1234/v1
 #    apiKeyEnv: ANTHROPIC_API_KEY

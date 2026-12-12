@@ -18,14 +18,26 @@ import (
 	"github.com/HIMMIREDA/llmgw/internal/provider/mock"
 )
 
-// stubProvider returns whatever error or response the test gives it.
+// stubProvider returns whatever error or response the test gives it, and
+// counts calls so tests can check a provider was (not) tried.
 type stubProvider struct {
-	resp api.ChatResponse
-	err  error
+	name  string
+	resp  api.ChatResponse
+	err   error
+	calls *int
 }
 
-func (s stubProvider) Name() string { return "stub" }
+func (s stubProvider) Name() string {
+	if s.name == "" {
+		return "stub"
+	}
+	return s.name
+}
+func (s stubProvider) Type() provider.Type { return "stub" }
 func (s stubProvider) Chat(context.Context, api.ChatRequest) (api.ChatResponse, error) {
+	if s.calls != nil {
+		*s.calls++
+	}
 	return s.resp, s.err
 }
 
@@ -43,7 +55,7 @@ func postChat(t *testing.T, srv *Server, body string) *httptest.ResponseRecorder
 }
 
 func TestChat_HappyPathWithMock(t *testing.T) {
-	srv := newTestServer(map[string][]provider.Provider{"mock-model": {mock.New()}})
+	srv := newTestServer(map[string][]provider.Provider{"mock-model": {mock.New("mock")}})
 
 	rec := postChat(t, srv, `{"model":"mock-model","messages":[{"role":"user","content":"hello"}]}`)
 
@@ -60,7 +72,7 @@ func TestChat_HappyPathWithMock(t *testing.T) {
 }
 
 func TestChat_BadRequests(t *testing.T) {
-	srv := newTestServer(map[string][]provider.Provider{"mock-model": {mock.New()}})
+	srv := newTestServer(map[string][]provider.Provider{"mock-model": {mock.New("mock")}})
 
 	tests := []struct {
 		name       string

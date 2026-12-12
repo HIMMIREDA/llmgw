@@ -29,9 +29,10 @@ type ServerConfig struct {
 }
 
 type ProviderConfig struct {
-	BaseURL   string        `yaml:"baseURL"`
-	APIKeyEnv string        `yaml:"apiKeyEnv"`
-	Timeout   time.Duration `yaml:"timeout"`
+	ProviderType string        `yaml:"type,omitempty"`
+	BaseURL      string        `yaml:"baseURL"`
+	APIKeyEnv    string        `yaml:"apiKeyEnv"`
+	Timeout      time.Duration `yaml:"timeout"`
 }
 
 type Price struct {
@@ -100,21 +101,5 @@ func validate(cfg Config) error {
 			}
 		}
 	}
-
-	for _, name := range slices.Sorted(maps.Keys(cfg.Providers)) {
-		p := cfg.Providers[name]
-		if name == "mock" {
-			continue
-		}
-		if p.APIKeyEnv == "" {
-			errs = append(errs, fmt.Errorf("providers.%s.apiKeyEnv: required", name))
-		} else if os.Getenv(p.APIKeyEnv) == "" {
-			errs = append(errs, fmt.Errorf("providers.%s: env var %s is not set", name, p.APIKeyEnv))
-		}
-		if p.Timeout <= 0 {
-			errs = append(errs, fmt.Errorf("providers.%s.timeout: must be > 0", name))
-		}
-	}
-
 	return errors.Join(errs...)
 }

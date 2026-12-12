@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	ProviderName = "anthropic"
+	ProviderType provider.Type = "anthropic"
 
 	DefaultBaseURL   = "https://api.anthropic.com/v1"
 	APIVersion       = "2026-10-21"
@@ -26,6 +26,7 @@ const (
 )
 
 type Provider struct {
+	name       string
 	baseURL    string
 	apiKey     string
 	httpClient *http.Client
@@ -33,27 +34,30 @@ type Provider struct {
 
 var _ provider.Provider = (*Provider)(nil)
 
-func New(baseURL, apiKey string, timeout time.Duration) *Provider {
+func New(name string, baseURL, apiKey string, timeout time.Duration) *Provider {
 	if baseURL == "" {
 		baseURL = DefaultBaseURL
 	}
 	return &Provider{
+		name:       name,
 		baseURL:    strings.TrimSuffix(baseURL, "/"),
 		apiKey:     apiKey,
 		httpClient: &http.Client{Timeout: timeout},
 	}
 }
 
-func (p *Provider) Name() string { return ProviderName }
+func (p *Provider) Type() provider.Type { return ProviderType }
+
+func (p *Provider) Name() string { return p.name }
 
 func (p *Provider) Chat(ctx context.Context, req api.ChatRequest) (api.ChatResponse, error) {
 	if req.Stream {
-		return api.ChatResponse{}, &provider.Error{Provider: ProviderName, StatusCode: http.StatusBadRequest, Message: "stream is not supported yet"}
+		return api.ChatResponse{}, &provider.Error{Provider: p.Name(), StatusCode: http.StatusBadRequest, Message: "stream is not supported yet"}
 	}
 
 	body, err := toAnthropicRequest(req)
 	if err != nil {
-		return api.ChatResponse{}, &provider.Error{Provider: ProviderName, StatusCode: http.StatusBadRequest, Message: err.Error()}
+		return api.ChatResponse{}, &provider.Error{Provider: p.Name(), StatusCode: http.StatusBadRequest, Message: err.Error()}
 	}
 	payload, err := json.Marshal(body)
 	if err != nil {
@@ -75,7 +79,7 @@ func (p *Provider) Chat(ctx context.Context, req api.ChatRequest) (api.ChatRespo
 	defer httpResp.Body.Close() //nolint:errcheck
 
 	if httpResp.StatusCode < 200 || httpResp.StatusCode >= 300 {
-		return api.ChatResponse{}, decodeError(httpResp)
+		return api.ChatResponse{}, decodeError(p.Name(), httpResp)
 	}
 
 	var out messagesResponse
@@ -85,14 +89,14 @@ func (p *Provider) Chat(ctx context.Context, req api.ChatRequest) (api.ChatRespo
 	return toChatResponse(out), nil
 }
 
-func decodeError(resp *http.Response) error {
+func decodeError(providerName string, resp *http.Response) error {
 	var e errorResponse
 	_ = json.NewDecoder(io.LimitReader(resp.Body, maxErrorBody)).Decode(&e)
 	msg := e.Error.Message
 	if msg == "" {
 		msg = resp.Status
 	}
-	return &provider.Error{Provider: ProviderName, StatusCode: resp.StatusCode, Message: msg}
+	return &provider.Error{Provider: providerName, StatusCode: resp.StatusCode, Message: msg}
 }
 
 type messagesRequest struct {

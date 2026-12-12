@@ -82,24 +82,6 @@ func TestParseInvalid(t *testing.T) {
 			wantErr: []string{"routes.gpt-4o-mini: needs at least one provider"},
 		},
 		{
-			name:    "api key env var not set",
-			yaml:    validYAML,
-			setKey:  false,
-			wantErr: []string{"providers.openai: env var TEST_OPENAI_KEY is not set"},
-		},
-		{
-			name:    "apiKeyEnv missing",
-			yaml:    strings.Replace(validYAML, "    apiKeyEnv: TEST_OPENAI_KEY\n", "", 1),
-			setKey:  true,
-			wantErr: []string{"providers.openai.apiKeyEnv: required"},
-		},
-		{
-			name:    "provider timeout missing",
-			yaml:    strings.Replace(validYAML, "    timeout: 30s\n", "", 1),
-			setKey:  true,
-			wantErr: []string{"providers.openai.timeout"},
-		},
-		{
 			name:    "unknown field (typo)",
 			yaml:    strings.Replace(validYAML, "readHeaderTimeout: 5", "readHeaderTimout: 5", 1),
 			setKey:  true,

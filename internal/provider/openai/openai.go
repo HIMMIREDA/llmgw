@@ -13,15 +13,16 @@ import (
 	"github.com/HIMMIREDA/llmgw/internal/provider"
 )
 
+const ProviderType provider.Type = "openai"
+
 var _ provider.Provider = (*Provider)(nil)
 
 type Provider struct {
+	name       string
 	baseURL    string
 	apiKey     string
 	httpClient *http.Client
 }
-
-const ProviderName = "openai"
 
 type Error struct {
 	Error struct {
@@ -31,12 +32,13 @@ type Error struct {
 	} `json:"error"`
 }
 
-func New(baseURL string, apiKey string, timeout time.Duration) *Provider {
+func New(name string, baseURL string, apiKey string, timeout time.Duration) *Provider {
 	httpClient := &http.Client{
 		Timeout: timeout,
 	}
 
 	return &Provider{
+		name:       name,
 		baseURL:    baseURL,
 		apiKey:     apiKey,
 		httpClient: httpClient,
@@ -83,6 +85,10 @@ func (p *Provider) Chat(ctx context.Context, req api.ChatRequest) (api.ChatRespo
 	return resp, nil
 }
 
+func (p *Provider) Type() provider.Type {
+	return ProviderType
+}
+
 func (p *Provider) Name() string {
-	return ProviderName
+	return p.name
 }

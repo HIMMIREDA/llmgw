@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 
 	"github.com/HIMMIREDA/llmgw/internal/api"
 	"github.com/HIMMIREDA/llmgw/internal/provider"
@@ -60,15 +61,23 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p := providers[0]
-	w.Header().Set("X-LLMGW-Provider", p.Name())
-
-	chatResponse, err := p.Chat(r.Context(), chatRequest)
-	if err != nil {
-		writeError(w, upstreamStatus(err), errTypeUpstream, err.Error())
-		return
+	// fallback loop
+	var lastErr error
+	for i, p := range providers {
+		w.Header().Set("X-LLMGW-Provider", p.Name())
+		w.Header().Set("X-LLMGW-Attempts", strconv.Itoa(i+1))
+		resp, err := p.Chat(r.Context(), chatRequest)
+		if err == nil {
+			writeJSON(w, http.StatusOK, resp)
+			return
+		}
+		lastErr = err
+		s.logger.Warn("provider failed", "provider", p.Name(), "attempt", i+1, "err", err)
+		if !provider.IsRetryable(err) || r.Context().Err() != nil {
+			break
+		}
 	}
-	writeJSON(w, http.StatusOK, chatResponse)
+	writeError(w, upstreamStatus(lastErr), errTypeUpstream, lastErr.Error())
 }
 
 // upstreamStatus picks the status the gateway returns when a provider fails.
