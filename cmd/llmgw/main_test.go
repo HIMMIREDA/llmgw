@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,7 +16,7 @@ func TestBuildModelProviders(t *testing.T) {
 		conf := config.Config{
 			Providers: map[string]config.ProviderConfig{
 				"mock":   {},
-				"openai": {BaseURL: "http://localhost:1234/v1", APIKeyEnv: "TEST_OPENAI_KEY"},
+				"openai": {BaseURL: "http://localhost:1234/v1", APIKeyEnv: "TEST_OPENAI_KEY", Timeout: time.Second},
 			},
 			Routes: map[string][]string{
 				"mock-model": {"mock"},

@@ -43,7 +43,7 @@ func TestChat_TextRoundTrip(t *testing.T) {
 		"stop_reason":"end_turn",
 		"usage":{"input_tokens":12,"output_tokens":3}}`)
 
-	p := New(srv.URL, "test-key", 5*time.Second)
+	p := New("anthropic", srv.URL, "test-key", 5*time.Second)
 	resp, err := p.Chat(context.Background(), api.ChatRequest{
 		Model: "claude-sonnet-5-5",
 		Messages: []api.Message{
@@ -82,7 +82,7 @@ func TestChat_ToolUseResponse(t *testing.T) {
 		"stop_reason":"tool_use",
 		"usage":{"input_tokens":1,"output_tokens":1}}`)
 
-	resp, err := New(srv.URL, "k", time.Second).Chat(context.Background(), api.ChatRequest{
+	resp, err := New("anthropic", srv.URL, "k", time.Second).Chat(context.Background(), api.ChatRequest{
 		Model:    "claude-sonnet-5-5",
 		Messages: []api.Message{{Role: api.RoleUser, Content: api.Content{Text: "Weather?"}}},
 	})
@@ -224,7 +224,7 @@ func TestChat_InvalidRequestIs400(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	_, err := New(srv.URL, "k", time.Second).Chat(context.Background(), api.ChatRequest{
+	_, err := New("anthropic", srv.URL, "k", time.Second).Chat(context.Background(), api.ChatRequest{
 		Messages: []api.Message{{Role: api.Role("function"), Content: api.Content{Text: "x"}}},
 	})
 	var pErr *provider.Error
@@ -248,13 +248,13 @@ func TestChat_UpstreamErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			srv, _, _ := fakeAnthropic(t, tt.status, tt.body)
-			_, err := New(srv.URL, "k", time.Second).Chat(context.Background(), api.ChatRequest{
+			_, err := New("anthropic", srv.URL, "k", time.Second).Chat(context.Background(), api.ChatRequest{
 				Model:    "m",
 				Messages: []api.Message{{Role: api.RoleUser, Content: api.Content{Text: "hi"}}},
 			})
 			var pErr *provider.Error
 			require.ErrorAs(t, err, &pErr)
-			assert.Equal(t, ProviderName, pErr.Provider)
+			assert.Equal(t, "anthropic", pErr.Provider)
 			assert.Equal(t, tt.wantStatus, pErr.StatusCode)
 			assert.Equal(t, tt.wantMsg, pErr.Message)
 		})
@@ -272,7 +272,7 @@ func TestChat_NetworkErrors(t *testing.T) {
 		t.Cleanup(srv.Close)
 		t.Cleanup(func() { close(release) }) // cleanups run last-in first-out: unblock, then close
 
-		_, err := New(srv.URL, "k", 50*time.Millisecond).Chat(context.Background(), req)
+		_, err := New("anthropic", srv.URL, "k", 50*time.Millisecond).Chat(context.Background(), req)
 		require.Error(t, err)
 		var pErr *provider.Error
 		assert.False(t, errors.As(err, &pErr), "a network error is not an upstream HTTP error")
@@ -282,7 +282,7 @@ func TestChat_NetworkErrors(t *testing.T) {
 		srv, _, _ := fakeAnthropic(t, 200, `{}`)
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		_, err := New(srv.URL, "k", time.Second).Chat(ctx, req)
+		_, err := New("anthropic", srv.URL, "k", time.Second).Chat(ctx, req)
 		assert.ErrorIs(t, err, context.Canceled)
 	})
 
@@ -290,7 +290,7 @@ func TestChat_NetworkErrors(t *testing.T) {
 		srv := httptest.NewServer(http.NotFoundHandler())
 		url := srv.URL
 		srv.Close()
-		_, err := New(url, "k", time.Second).Chat(context.Background(), req)
+		_, err := New("anthropic", url, "k", time.Second).Chat(context.Background(), req)
 		assert.Error(t, err)
 	})
 }
@@ -309,6 +309,6 @@ func TestToFinishReason(t *testing.T) {
 }
 
 func TestNew_DefaultBaseURL(t *testing.T) {
-	assert.Equal(t, DefaultBaseURL, New("", "k", time.Second).baseURL)
-	assert.Equal(t, "http://x/v1", New("http://x/v1/", "k", time.Second).baseURL)
+	assert.Equal(t, DefaultBaseURL, New("anthropic", "", "k", time.Second).baseURL)
+	assert.Equal(t, "http://x/v1", New("anthropic", "http://x/v1/", "k", time.Second).baseURL)
 }

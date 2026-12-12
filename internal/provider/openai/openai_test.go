@@ -37,7 +37,7 @@ func TestChat_Success(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	resp, err := New(srv.URL, "sk-test", time.Second).Chat(context.Background(), hiRequest)
+	resp, err := New("openai", srv.URL, "sk-test", time.Second).Chat(context.Background(), hiRequest)
 	require.NoError(t, err)
 
 	assert.Equal(t, "/chat/completions", gotPath)
@@ -69,11 +69,11 @@ func TestChat_UpstreamErrors(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 
-			_, err := New(srv.URL, "k", time.Second).Chat(context.Background(), hiRequest)
+			_, err := New("openai", srv.URL, "k", time.Second).Chat(context.Background(), hiRequest)
 
 			var perr *provider.Error
 			require.ErrorAs(t, err, &perr, "must be a *provider.Error so the handler can map the status")
-			assert.Equal(t, ProviderName, perr.Provider)
+			assert.Equal(t, "openai", perr.Provider)
 			assert.Equal(t, tt.status, perr.StatusCode)
 			assert.Equal(t, tt.wantMsg, perr.Message)
 		})
@@ -86,7 +86,7 @@ func TestChat_NetworkErrors(t *testing.T) {
 		url := srv.URL
 		srv.Close()
 
-		_, err := New(url, "k", time.Second).Chat(context.Background(), hiRequest)
+		_, err := New("openai", url, "k", time.Second).Chat(context.Background(), hiRequest)
 		require.Error(t, err)
 		var perr *provider.Error
 		assert.False(t, errors.As(err, &perr), "no HTTP answer, so not a provider.Error")
@@ -98,7 +98,7 @@ func TestChat_NetworkErrors(t *testing.T) {
 		t.Cleanup(srv.Close)
 		t.Cleanup(func() { close(release) }) // runs first (LIFO): unblock the handler, then close
 
-		_, err := New(srv.URL, "k", 50*time.Millisecond).Chat(context.Background(), hiRequest)
+		_, err := New("openai", srv.URL, "k", 50*time.Millisecond).Chat(context.Background(), hiRequest)
 		require.Error(t, err)
 	})
 
@@ -108,7 +108,7 @@ func TestChat_NetworkErrors(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 
-		_, err := New(srv.URL, "k", time.Second).Chat(ctx, hiRequest)
+		_, err := New("openai", srv.URL, "k", time.Second).Chat(ctx, hiRequest)
 		assert.ErrorIs(t, err, context.Canceled)
 	})
 
@@ -118,7 +118,7 @@ func TestChat_NetworkErrors(t *testing.T) {
 		}))
 		t.Cleanup(srv.Close)
 
-		_, err := New(srv.URL, "k", time.Second).Chat(context.Background(), hiRequest)
+		_, err := New("openai", srv.URL, "k", time.Second).Chat(context.Background(), hiRequest)
 		var syntaxErr *json.SyntaxError
 		assert.ErrorAs(t, err, &syntaxErr)
 	})
