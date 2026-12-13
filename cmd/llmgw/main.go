@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/HIMMIREDA/llmgw/internal/cache"
 	config "github.com/HIMMIREDA/llmgw/internal/config"
 	"github.com/HIMMIREDA/llmgw/internal/provider"
 	"github.com/HIMMIREDA/llmgw/internal/provider/factory"
@@ -50,31 +51,59 @@ func buildClientKeys(conf config.Config) map[string]string {
 }
 
 func run() error {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	conf, err := config.Load(os.Getenv("CONFIG_PATH"))
 	if err != nil {
 		return err
 	}
 
-	modelProviders, err := buildModelProviders(conf)
+	var redisCache *cache.Redis
 
+	if conf.Cache != nil {
+		if redisCache, err = cache.NewRedis(conf.Cache.RedisURL); err != nil {
+			redisCache = nil
+			logger.Warn("error occurred while connecting to redis instance, continuing without a cache : ", "error", err.Error())
+		} else {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			if err = redisCache.Ping(ctx); err != nil {
+				_ = redisCache.Close()
+				redisCache = nil
+				logger.Warn("error occurred while PING redis instance", "error", err.Error())
+			}
+			cancel()
+		}
+	} else {
+		logger.Info("no redis configuration found, continuing without a cache")
+	}
+
+	if redisCache != nil {
+		defer redisCache.Close()
+	}
+
+	modelProviders, err := buildModelProviders(conf)
 	if err != nil {
 		return err
 	}
 
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	clientKeys := buildClientKeys(conf)
 	if len(clientKeys) == 0 {
 		logger.Warn("no clientKeys configured: every /v1 request will get 401")
 	}
 
 	addr := fmt.Sprintf("%s:%d", conf.Server.Host, conf.Server.Port)
-	httpserver := server.New(
+
+	opts := []server.OptionFunc{
 		server.WithAddr(addr),
 		server.WithReadHeaderTimeout(conf.Server.ReadHeaderTimeout),
 		server.WithModelProviders(modelProviders),
 		server.WithLogger(logger),
 		server.WithClientKeys(clientKeys),
-	)
+	}
+	if redisCache != nil {
+		opts = append(opts, server.WithCache(redisCache, conf.Cache.TTL))
+	}
+
+	httpserver := server.New(opts...)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

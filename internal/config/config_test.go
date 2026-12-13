@@ -171,3 +171,44 @@ func TestLoad(t *testing.T) {
 		assert.ErrorIs(t, err, os.ErrNotExist, "Load must wrap the os error so callers can use errors.Is")
 	})
 }
+
+func TestParseCache(t *testing.T) {
+	t.Setenv("TEST_OPENAI_KEY", "sk-test-123")
+
+	t.Run("no section means no cache", func(t *testing.T) {
+		cfg, err := Parse([]byte(validYAML))
+		require.NoError(t, err)
+		assert.Nil(t, cfg.Cache)
+	})
+
+	t.Run("ttl defaults to 1h", func(t *testing.T) {
+		cfg, err := Parse([]byte(validYAML + "cache:\n  redisURL: redis://localhost:6379/0\n"))
+		require.NoError(t, err)
+		require.NotNil(t, cfg.Cache)
+		assert.Equal(t, "redis://localhost:6379/0", cfg.Cache.RedisURL)
+		assert.Equal(t, time.Hour, cfg.Cache.TTL)
+	})
+
+	t.Run("explicit ttl", func(t *testing.T) {
+		cfg, err := Parse([]byte(validYAML + "cache:\n  redisURL: redis://localhost:6379/0\n  ttl: 10m\n"))
+		require.NoError(t, err)
+		assert.Equal(t, 10*time.Minute, cfg.Cache.TTL)
+	})
+
+	invalid := []struct {
+		name    string
+		section string
+		wantErr string
+	}{
+		{"missing redisURL", "cache:\n  ttl: 1h\n", "cache.redisURL"},
+		{"negative ttl", "cache:\n  redisURL: redis://localhost:6379/0\n  ttl: -1m\n", "cache.ttl"},
+		{"unknown field", "cache:\n  redisUrl: redis://localhost:6379/0\n", "redisUrl"},
+	}
+	for _, tt := range invalid {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Parse([]byte(validYAML + tt.section))
+			require.Error(t, err)
+			assert.ErrorContains(t, err, tt.wantErr)
+		})
+	}
+}

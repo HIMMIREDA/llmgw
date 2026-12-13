@@ -22,6 +22,7 @@ type Config struct {
 	Routes     map[string][]string       `yaml:"routes"`
 	Prices     map[string]Price          `yaml:"prices"`
 	ClientKeys []ClientKey               `yaml:"clientKeys"`
+	Cache      *CacheConfig              `yaml:"cache"`
 }
 
 type ServerConfig struct {
@@ -45,6 +46,11 @@ type Price struct {
 type ClientKey struct {
 	Name    string `yaml:"name"`
 	KeyHash string `yaml:"keyHash"`
+}
+
+type CacheConfig struct {
+	RedisURL string        `yaml:"redisURL,omitempty"`
+	TTL      time.Duration `yaml:"ttl,omitempty"`
 }
 
 // singleton (optional)
@@ -75,11 +81,18 @@ func Parse(data []byte) (Config, error) {
 	if err := dec.Decode(&cfg); err != nil {
 		return Config{}, fmt.Errorf("decode config file: %w", err)
 	}
+	applyDefaults(&cfg)
 	err := validate(cfg)
 	if err != nil {
 		return Config{}, fmt.Errorf("validate config file: %w", err)
 	}
 	return cfg, nil
+}
+
+func applyDefaults(conf *Config) {
+	if conf.Cache != nil && conf.Cache.TTL == 0 {
+		conf.Cache.TTL = time.Hour
+	}
 }
 
 func validate(cfg Config) error {
@@ -122,6 +135,13 @@ func validate(cfg Config) error {
 			errs = append(errs, fmt.Errorf("clientKeys.%s.keyHash: same key as another client", ck.Name))
 		}
 		seenHashes[ck.KeyHash] = true
+	}
+
+	if cfg.Cache != nil && cfg.Cache.RedisURL == "" {
+		errs = append(errs, fmt.Errorf("cache.redisURL: cannot be empty"))
+	}
+	if cfg.Cache != nil && cfg.Cache.TTL <= 0 {
+		errs = append(errs, fmt.Errorf("cache.ttl: must be > 0"))
 	}
 	return errors.Join(errs...)
 }
