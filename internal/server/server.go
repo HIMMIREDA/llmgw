@@ -10,6 +10,7 @@ import (
 	"github.com/HIMMIREDA/llmgw/internal/cache"
 	"github.com/HIMMIREDA/llmgw/internal/middleware"
 	"github.com/HIMMIREDA/llmgw/internal/provider"
+	"github.com/HIMMIREDA/llmgw/internal/ratelimit"
 )
 
 // *Server must implement http.Handler (ServeHTTP).
@@ -22,6 +23,7 @@ type Server struct {
 	clientKeys     map[string]string
 	cache          cache.Cache
 	cacheTTL       time.Duration
+	rateLimiter    ratelimit.RateLimiter
 }
 
 type Route struct {
@@ -75,8 +77,10 @@ func (s *Server) configureRouter() {
 		pattern := fmt.Sprintf("%s %s", route.method, route.path)
 		var handler http.Handler = route.handler
 		if !route.public {
+			handler = middleware.RateLimit(s.rateLimiter, s.logger)(handler)
 			handler = middleware.Auth(s.clientKeys)(handler)
 		}
+
 		mux.Handle(pattern, handler)
 	}
 	var h http.Handler = mux
@@ -121,5 +125,11 @@ func WithCache(c cache.Cache, ttl time.Duration) OptionFunc {
 			s.cache = c
 			s.cacheTTL = ttl
 		}
+	}
+}
+
+func WithRateLimiter(rateLimiter ratelimit.RateLimiter) OptionFunc {
+	return func(s *Server) {
+		s.rateLimiter = rateLimiter
 	}
 }

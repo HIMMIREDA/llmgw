@@ -44,8 +44,14 @@ type Price struct {
 }
 
 type ClientKey struct {
-	Name    string `yaml:"name"`
-	KeyHash string `yaml:"keyHash"`
+	Name      string     `yaml:"name"`
+	KeyHash   string     `yaml:"keyHash"`
+	RateLimit *RateLimit `yaml:"rateLimit,omitempty"`
+}
+
+type RateLimit struct {
+	RequestsPerMinute int `yaml:"requestsPerMinute"`
+	Burst             int `yaml:"burst"`
 }
 
 type CacheConfig struct {
@@ -93,6 +99,12 @@ func applyDefaults(conf *Config) {
 	if conf.Cache != nil && conf.Cache.TTL == 0 {
 		conf.Cache.TTL = time.Hour
 	}
+	for i := range conf.ClientKeys {
+		ck := &conf.ClientKeys[i]
+		if ck.RateLimit != nil && ck.RateLimit.Burst == 0 {
+			ck.RateLimit.Burst = ck.RateLimit.RequestsPerMinute
+		}
+	}
 }
 
 func validate(cfg Config) error {
@@ -135,6 +147,15 @@ func validate(cfg Config) error {
 			errs = append(errs, fmt.Errorf("clientKeys.%s.keyHash: same key as another client", ck.Name))
 		}
 		seenHashes[ck.KeyHash] = true
+
+		if ck.RateLimit != nil {
+			if ck.RateLimit.RequestsPerMinute < 1 {
+				errs = append(errs, fmt.Errorf("clientKeys.%s.rateLimit.requestsPerMinute: must be > 0", ck.Name))
+			}
+			if ck.RateLimit.Burst < 0 {
+				errs = append(errs, fmt.Errorf("clientKeys.%s.rateLimit.burst: must be >= 0", ck.Name))
+			}
+		}
 	}
 
 	if cfg.Cache != nil && cfg.Cache.RedisURL == "" {
