@@ -212,3 +212,50 @@ func TestParseCache(t *testing.T) {
 		})
 	}
 }
+
+func TestParseRateLimit(t *testing.T) {
+	t.Setenv("TEST_OPENAI_KEY", "sk-test-123")
+	const devKey = "  - { name: dev, keyHash: ad563f0eb011bcc37400e7e26e6ab1a42e14b4c6c11ce96975e2f36ccdd2db40 }"
+	withLimit := func(limit string) string {
+		return strings.Replace(validYAML, devKey,
+			"  - name: dev\n    keyHash: ad563f0eb011bcc37400e7e26e6ab1a42e14b4c6c11ce96975e2f36ccdd2db40\n    rateLimit: "+limit, 1)
+	}
+
+	t.Run("no rateLimit means unlimited", func(t *testing.T) {
+		cfg, err := Parse([]byte(validYAML))
+		require.NoError(t, err)
+		assert.Nil(t, cfg.ClientKeys[0].RateLimit)
+	})
+
+	t.Run("explicit values", func(t *testing.T) {
+		cfg, err := Parse([]byte(withLimit("{ requestsPerMinute: 60, burst: 10 }")))
+		require.NoError(t, err)
+		require.NotNil(t, cfg.ClientKeys[0].RateLimit)
+		assert.Equal(t, 60, cfg.ClientKeys[0].RateLimit.RequestsPerMinute)
+		assert.Equal(t, 10, cfg.ClientKeys[0].RateLimit.Burst)
+	})
+
+	t.Run("burst defaults to requestsPerMinute", func(t *testing.T) {
+		cfg, err := Parse([]byte(withLimit("{ requestsPerMinute: 30 }")))
+		require.NoError(t, err)
+		assert.Equal(t, 30, cfg.ClientKeys[0].RateLimit.Burst)
+	})
+
+	invalid := []struct {
+		name    string
+		limit   string
+		wantErr string
+	}{
+		{"zero rpm", "{ requestsPerMinute: 0, burst: 5 }", "clientKeys.dev.rateLimit.requestsPerMinute"},
+		{"negative rpm", "{ requestsPerMinute: -1 }", "clientKeys.dev.rateLimit.requestsPerMinute"},
+		{"negative burst", "{ requestsPerMinute: 10, burst: -1 }", "clientKeys.dev.rateLimit.burst"},
+		{"unknown field", "{ rpm: 10 }", "rpm"},
+	}
+	for _, tt := range invalid {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Parse([]byte(withLimit(tt.limit)))
+			require.Error(t, err)
+			assert.ErrorContains(t, err, tt.wantErr)
+		})
+	}
+}

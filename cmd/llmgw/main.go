@@ -12,9 +12,10 @@ import (
 	"time"
 
 	"github.com/HIMMIREDA/llmgw/internal/cache"
-	config "github.com/HIMMIREDA/llmgw/internal/config"
+	"github.com/HIMMIREDA/llmgw/internal/config"
 	"github.com/HIMMIREDA/llmgw/internal/provider"
 	"github.com/HIMMIREDA/llmgw/internal/provider/factory"
+	"github.com/HIMMIREDA/llmgw/internal/ratelimit"
 	"github.com/HIMMIREDA/llmgw/internal/server"
 )
 
@@ -39,6 +40,19 @@ func buildModelProviders(conf config.Config) (map[string][]provider.Provider, er
 		}
 	}
 	return models, nil
+}
+
+func buildClientLimits(conf config.Config) map[string]ratelimit.Limit {
+	clientLimits := make(map[string]ratelimit.Limit)
+	for _, ck := range conf.ClientKeys {
+		if ck.RateLimit != nil {
+			clientLimits[ck.Name] = ratelimit.Limit{
+				PerSecond: float64(ck.RateLimit.RequestsPerMinute) / 60,
+				Burst:     float64(ck.RateLimit.Burst),
+			}
+		}
+	}
+	return clientLimits
 }
 
 func buildClientKeys(conf config.Config) map[string]string {
@@ -90,6 +104,12 @@ func run() error {
 		logger.Warn("no clientKeys configured: every /v1 request will get 401")
 	}
 
+	clientLimits := buildClientLimits(conf)
+	var limiter ratelimit.RateLimiter
+	if len(clientLimits) > 0 {
+		limiter = ratelimit.New(clientLimits)
+	}
+
 	addr := fmt.Sprintf("%s:%d", conf.Server.Host, conf.Server.Port)
 
 	opts := []server.OptionFunc{
@@ -98,6 +118,7 @@ func run() error {
 		server.WithModelProviders(modelProviders),
 		server.WithLogger(logger),
 		server.WithClientKeys(clientKeys),
+		server.WithRateLimiter(limiter),
 	}
 	if redisCache != nil {
 		opts = append(opts, server.WithCache(redisCache, conf.Cache.TTL))
