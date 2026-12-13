@@ -27,7 +27,7 @@ routes:
 prices:
   gpt-4o-mini: { input: 0.15, output: 0.60 }
 clientKeys:
-  - { name: dev, key: sk-llmgw-test-123 }
+  - { name: dev, keyHash: ad563f0eb011bcc37400e7e26e6ab1a42e14b4c6c11ce96975e2f36ccdd2db40 }
 `
 
 func TestParseValid(t *testing.T) {
@@ -42,6 +42,7 @@ func TestParseValid(t *testing.T) {
 	assert.InDelta(t, 0.60, cfg.Prices["gpt-4o-mini"].Output, 1e-9)
 	require.Len(t, cfg.ClientKeys, 1)
 	assert.Equal(t, "dev", cfg.ClientKeys[0].Name)
+	assert.Equal(t, "ad563f0eb011bcc37400e7e26e6ab1a42e14b4c6c11ce96975e2f36ccdd2db40", cfg.ClientKeys[0].KeyHash)
 }
 
 func TestParseInvalid(t *testing.T) {
@@ -51,6 +52,37 @@ func TestParseInvalid(t *testing.T) {
 		setKey  bool   // whether TEST_OPENAI_KEY is set
 		wantErr []string
 	}{
+		{
+			name:    "keyHash too short",
+			yaml:    strings.Replace(validYAML, "ad563f0eb011bcc37400e7e26e6ab1a42e14b4c6c11ce96975e2f36ccdd2db40", "abc123", 1),
+			setKey:  true,
+			wantErr: []string{"clientKeys.dev.keyHash"},
+		},
+		{
+			name:    "keyHash not hex",
+			yaml:    strings.Replace(validYAML, "ad563f0eb011bcc37400e7e26e6ab1a42e14b4c6c11ce96975e2f36ccdd2db40", strings.Repeat("z", 64), 1),
+			setKey:  true,
+			wantErr: []string{"clientKeys.dev.keyHash"},
+		},
+		{
+			name:    "keyHash uppercase",
+			yaml:    strings.Replace(validYAML, "ad563f0eb011bcc37400e7e26e6ab1a42e14b4c6c11ce96975e2f36ccdd2db40", strings.ToUpper("ad563f0eb011bcc37400e7e26e6ab1a42e14b4c6c11ce96975e2f36ccdd2db40"), 1),
+			setKey:  true,
+			wantErr: []string{"clientKeys.dev.keyHash"},
+		},
+		{
+			name:    "raw key instead of hash (old format)",
+			yaml:    strings.Replace(validYAML, "keyHash: ad563f0eb011bcc37400e7e26e6ab1a42e14b4c6c11ce96975e2f36ccdd2db40", "key: sk-llmgw-test-123", 1),
+			setKey:  true,
+			wantErr: []string{"key"},
+		},
+		{
+			name: "duplicate client name and hash",
+			yaml: strings.Replace(validYAML, "  - { name: dev, keyHash: ad563f0eb011bcc37400e7e26e6ab1a42e14b4c6c11ce96975e2f36ccdd2db40 }",
+				"  - { name: dev, keyHash: ad563f0eb011bcc37400e7e26e6ab1a42e14b4c6c11ce96975e2f36ccdd2db40 }\n  - { name: dev, keyHash: ad563f0eb011bcc37400e7e26e6ab1a42e14b4c6c11ce96975e2f36ccdd2db40 }", 1),
+			setKey:  true,
+			wantErr: []string{"duplicate name", "same key as another client"},
+		},
 		{
 			name:    "port too high",
 			yaml:    strings.Replace(validYAML, "port: 8080", "port: 70000", 1),

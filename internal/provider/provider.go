@@ -42,6 +42,7 @@ func IsRetryable(err error) bool {
 		http.StatusRequestTimeout,
 		http.StatusTooManyRequests,
 		http.StatusUnauthorized,
+		http.StatusPaymentRequired,
 		http.StatusForbidden,
 	}
 	if slices.Contains(retryableStatusCodes, providerError.StatusCode) || providerError.StatusCode >= http.StatusInternalServerError {

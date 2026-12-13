@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/HIMMIREDA/llmgw/internal/middleware"
 	"github.com/HIMMIREDA/llmgw/internal/provider"
 )
 
@@ -16,14 +17,15 @@ var _ http.Handler = (*Server)(nil)
 type Server struct {
 	logger         *slog.Logger
 	server         *http.Server
-	mux            *http.ServeMux
 	modelProviders map[string][]provider.Provider
+	clientKeys     map[string]string
 }
 
 type Route struct {
 	path    string
 	method  string
 	handler http.HandlerFunc
+	public  bool
 }
 
 type OptionFunc func(*Server)
@@ -35,12 +37,13 @@ func New(options ...OptionFunc) *Server {
 			Handler:           nil,
 			ReadHeaderTimeout: 5 * time.Second,
 		},
-		mux: nil,
 	}
-	s.configureRouter()
 	for _, o := range options {
 		o(s)
 	}
+
+	s.configureRouter()
+
 	return s
 }
 
@@ -58,8 +61,8 @@ func (s *Server) Shutdown(ctx context.Context) error {
 
 func (s *Server) routes() []Route {
 	return []Route{
-		{path: "/healthz", method: http.MethodGet, handler: s.handleGetHealth},
-		{path: "/v1/chat/completions", method: http.MethodPost, handler: s.handleChat},
+		{path: "/healthz", method: http.MethodGet, handler: s.handleGetHealth, public: true},
+		{path: "/v1/chat/completions", method: http.MethodPost, handler: s.handleChat, public: false},
 	}
 }
 
@@ -67,10 +70,16 @@ func (s *Server) configureRouter() {
 	mux := http.NewServeMux()
 	for _, route := range s.routes() {
 		pattern := fmt.Sprintf("%s %s", route.method, route.path)
-		mux.HandleFunc(pattern, route.handler)
+		var handler http.Handler = route.handler
+		if !route.public {
+			handler = middleware.Auth(s.clientKeys)(handler)
+		}
+		mux.Handle(pattern, handler)
 	}
-	s.mux = mux
-	s.server.Handler = mux
+	var h http.Handler = mux
+	h = middleware.Logging(s.logger)(h)
+	h = middleware.WithRequestID()(h)
+	s.server.Handler = h
 }
 
 func WithAddr(addr string) OptionFunc {
@@ -88,5 +97,17 @@ func WithReadHeaderTimeout(readHeaderTimeout int) OptionFunc {
 func WithModelProviders(modelProviders map[string][]provider.Provider) OptionFunc {
 	return func(s *Server) {
 		s.modelProviders = modelProviders
+	}
+}
+
+func WithLogger(logger *slog.Logger) OptionFunc {
+	return func(s *Server) {
+		s.logger = logger
+	}
+}
+
+func WithClientKeys(keys map[string]string) OptionFunc {
+	return func(s *Server) {
+		s.clientKeys = keys
 	}
 }

@@ -11,4 +11,5 @@ routes:
 prices:
   mock-model: { input: 0, output: 0 }
 clientKeys:
-  - { name: docker-dev, key: sk-llmgw-dev-123 } # dev-only key, replace in real deployments
+  - name: docker-dev
+    keyHash: ad563f0eb011bcc37400e7e26e6ab1a42e14b4c6c11ce96975e2f36ccdd2db40  # sha256("sk-llmgw-dev-123")

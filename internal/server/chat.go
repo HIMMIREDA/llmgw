@@ -8,25 +8,14 @@ import (
 	"strconv"
 
 	"github.com/HIMMIREDA/llmgw/internal/api"
+	"github.com/HIMMIREDA/llmgw/internal/httpx"
+	"github.com/HIMMIREDA/llmgw/internal/middleware"
 	"github.com/HIMMIREDA/llmgw/internal/provider"
 )
 
-const maxRequestBytes = 10 << 20 // 10 MiB
-
 const (
-	errTypeInvalidRequest = "invalid_request_error"
-	errTypeUpstream       = "upstream_error"
-	errTypeServer         = "server_error"
+	maxRequestBytes = 10 << 20 // 10 MiB
 )
-
-type ErrorResponse struct {
-	Error ErrorDetail `json:"error"`
-}
-
-type ErrorDetail struct {
-	Message string `json:"message"`
-	Type    string `json:"type"`
-}
 
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
@@ -35,54 +24,54 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&chatRequest); err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
-			writeError(w, http.StatusRequestEntityTooLarge, errTypeInvalidRequest, "request body is too large")
+			httpx.WriteError(w, http.StatusRequestEntityTooLarge, api.ErrTypeInvalidRequest, "request body is too large", "")
 			return
 		}
-		writeError(w, http.StatusBadRequest, errTypeInvalidRequest, "invalid JSON body: "+err.Error())
+		httpx.WriteError(w, http.StatusBadRequest, api.ErrTypeInvalidRequest, "invalid JSON body: "+err.Error(), "")
 		return
 	}
 	if chatRequest.Model == "" {
-		writeError(w, http.StatusBadRequest, errTypeInvalidRequest, "model is required")
+		httpx.WriteError(w, http.StatusBadRequest, api.ErrTypeInvalidRequest, "model is required", "")
 		return
 	}
 	providers, ok := s.modelProviders[chatRequest.Model]
 	if !ok || len(providers) == 0 {
-		writeError(w, http.StatusNotFound, errTypeInvalidRequest, "model "+chatRequest.Model+" is not configured")
+		httpx.WriteError(w, http.StatusNotFound, api.ErrTypeInvalidRequest, "model "+chatRequest.Model+" is not configured", "")
 		return
 	}
 	if chatRequest.Stream {
-		writeError(w, http.StatusBadRequest, errTypeInvalidRequest, "stream is not supported yet")
+		httpx.WriteError(w, http.StatusBadRequest, api.ErrTypeInvalidRequest, "stream is not supported yet", "")
 		return
 	}
 	if slices.ContainsFunc(chatRequest.Messages, func(m api.Message) bool {
 		return m.Role == api.RoleFunction //nolint:staticcheck // rejecting the deprecated role on purpose
 	}) {
-		writeError(w, http.StatusBadRequest, errTypeInvalidRequest, "legacy function calling is not supported, use tools")
+		httpx.WriteError(w, http.StatusBadRequest, api.ErrTypeInvalidRequest, "legacy function calling is not supported, use tools", "")
 		return
 	}
 
-	// fallback loop
+	log := s.logger.With("request_id", middleware.RequestID(r.Context()))
 	var lastErr error
 	for i, p := range providers {
-		w.Header().Set("X-LLMGW-Provider", p.Name())
-		w.Header().Set("X-LLMGW-Attempts", strconv.Itoa(i+1))
+		w.Header().Set(httpx.ProviderHeader, p.Name())
+		w.Header().Set(httpx.ProviderAttemptsHeader, strconv.Itoa(i+1))
 		resp, err := p.Chat(r.Context(), chatRequest)
 		if err == nil {
-			writeJSON(w, http.StatusOK, resp)
+			httpx.WriteJSON(w, http.StatusOK, resp)
 			return
 		}
 		lastErr = err
-		s.logger.Warn("provider failed", "provider", p.Name(), "attempt", i+1, "err", err)
+		log.Warn("provider failed", "provider", p.Name(), "attempt", i+1, "err", err)
 		if !provider.IsRetryable(err) || r.Context().Err() != nil {
 			break
 		}
 	}
-	writeError(w, upstreamStatus(lastErr), errTypeUpstream, lastErr.Error())
+	httpx.WriteError(w, upstreamStatus(lastErr), api.ErrTypeUpstream, lastErr.Error(), "")
 }
 
 // upstreamStatus picks the status the gateway returns when a provider fails.
 //   - 4xx from the provider: the client's request is the problem, pass it through.
-//   - 401/403 from the provider: our api key is wrong, a gateway problem -> 502.
+//   - 401/402/403 from the provider: our key or credits, a gateway problem -> 502.
 //   - anything else (5xx, timeout, network error) -> 502.
 func upstreamStatus(err error) int {
 	var perr *provider.Error
@@ -90,28 +79,11 @@ func upstreamStatus(err error) int {
 		return http.StatusBadGateway
 	}
 	switch {
-	case perr.StatusCode == http.StatusUnauthorized || perr.StatusCode == http.StatusForbidden:
+	case perr.StatusCode == http.StatusUnauthorized || perr.StatusCode == http.StatusPaymentRequired || perr.StatusCode == http.StatusForbidden:
 		return http.StatusBadGateway
 	case perr.StatusCode >= 400 && perr.StatusCode < 500:
 		return perr.StatusCode
 	default:
 		return http.StatusBadGateway
 	}
-}
-
-func writeError(w http.ResponseWriter, status int, errType, message string) {
-	writeJSON(w, status, ErrorResponse{Error: ErrorDetail{Message: message, Type: errType}})
-}
-
-// writeJSON encodes v before writing anything, so a marshal failure can still
-// become a clean 500 instead of a half-written body.
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	body, err := json.Marshal(v)
-	if err != nil {
-		status = http.StatusInternalServerError
-		body = []byte(`{"error":{"message":"failed to encode response","type":"` + errTypeServer + `"}}`)
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write(body)
 }

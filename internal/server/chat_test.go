@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -41,14 +43,23 @@ func (s stubProvider) Chat(context.Context, api.ChatRequest) (api.ChatResponse, 
 	return s.resp, s.err
 }
 
+// testKey is what clients send; the server only knows its sha256 hash.
+const testKey = "sk-test-key"
+
+func hashKey(k string) string {
+	sum := sha256.Sum256([]byte(k))
+	return hex.EncodeToString(sum[:])
+}
+
 func newTestServer(routes map[string][]provider.Provider) *Server {
-	return New(WithModelProviders(routes))
+	return New(WithModelProviders(routes), WithClientKeys(map[string]string{hashKey(testKey): "test-client"}))
 }
 
 func postChat(t *testing.T, srv *Server, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+testKey)
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
 	return rec
@@ -92,9 +103,9 @@ func TestChat_BadRequests(t *testing.T) {
 			rec := postChat(t, srv, tt.body)
 			assert.Equal(t, tt.wantStatus, rec.Code)
 
-			var body ErrorResponse
+			var body api.ErrorResponse
 			require.NoError(t, json.NewDecoder(rec.Body).Decode(&body))
-			assert.Equal(t, errTypeInvalidRequest, body.Error.Type)
+			assert.Equal(t, api.ErrTypeInvalidRequest, body.Error.Type)
 			assert.Contains(t, body.Error.Message, tt.wantMsg)
 		})
 	}
@@ -119,9 +130,9 @@ func TestChat_UpstreamErrors(t *testing.T) {
 			rec := postChat(t, srv, `{"model":"m","messages":[{"role":"user","content":"hi"}]}`)
 
 			assert.Equal(t, tt.wantStatus, rec.Code)
-			var body ErrorResponse
+			var body api.ErrorResponse
 			require.NoError(t, json.NewDecoder(rec.Body).Decode(&body))
-			assert.Equal(t, errTypeUpstream, body.Error.Type)
+			assert.Equal(t, api.ErrTypeUpstream, body.Error.Type)
 			assert.NotEmpty(t, body.Error.Message)
 		})
 	}
@@ -141,6 +152,7 @@ func TestUpstreamStatus(t *testing.T) {
 		{"404", perr(404), 404},
 		{"429", perr(429), 429},
 		{"401", perr(401), http.StatusBadGateway},
+		{"402", perr(402), http.StatusBadGateway},
 		{"403", perr(403), http.StatusBadGateway},
 		{"500", perr(500), http.StatusBadGateway},
 		{"529", perr(529), http.StatusBadGateway},
