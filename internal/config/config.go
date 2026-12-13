@@ -2,11 +2,13 @@ package config
 
 import (
 	"bytes"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"go.yaml.in/yaml/v4"
@@ -41,8 +43,8 @@ type Price struct {
 }
 
 type ClientKey struct {
-	Name string `yaml:"name"`
-	Key  string `yaml:"key"`
+	Name    string `yaml:"name"`
+	KeyHash string `yaml:"keyHash"`
 }
 
 // singleton (optional)
@@ -101,5 +103,34 @@ func validate(cfg Config) error {
 			}
 		}
 	}
+
+	seenNames := make(map[string]bool)
+	seenHashes := make(map[string]bool)
+	for i, ck := range cfg.ClientKeys {
+		if ck.Name == "" {
+			errs = append(errs, fmt.Errorf("clientKeys[%d].name: required", i))
+		} else if seenNames[ck.Name] {
+			errs = append(errs, fmt.Errorf("clientKeys.%s: duplicate name", ck.Name))
+		}
+		seenNames[ck.Name] = true
+
+		if !isSHA256Hex(ck.KeyHash) {
+			errs = append(errs, fmt.Errorf("clientKeys.%s.keyHash: must be a sha256 hash, 64 lowercase hex chars (echo -n \"sk-...\" | sha256sum)", ck.Name))
+			continue
+		}
+		if seenHashes[ck.KeyHash] {
+			errs = append(errs, fmt.Errorf("clientKeys.%s.keyHash: same key as another client", ck.Name))
+		}
+		seenHashes[ck.KeyHash] = true
+	}
 	return errors.Join(errs...)
+}
+
+// Uppercase is rejected because Auth compares against lowercase hex.
+func isSHA256Hex(s string) bool {
+	if len(s) != 64 || strings.ToLower(s) != s {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
 }

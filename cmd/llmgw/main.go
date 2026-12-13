@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -39,6 +40,15 @@ func buildModelProviders(conf config.Config) (map[string][]provider.Provider, er
 	return models, nil
 }
 
+func buildClientKeys(conf config.Config) map[string]string {
+	clientKeys := make(map[string]string)
+
+	for _, clientKey := range conf.ClientKeys {
+		clientKeys[clientKey.KeyHash] = clientKey.Name
+	}
+	return clientKeys
+}
+
 func run() error {
 	conf, err := config.Load(os.Getenv("CONFIG_PATH"))
 	if err != nil {
@@ -51,11 +61,19 @@ func run() error {
 		return err
 	}
 
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	clientKeys := buildClientKeys(conf)
+	if len(clientKeys) == 0 {
+		logger.Warn("no clientKeys configured: every /v1 request will get 401")
+	}
+
 	addr := fmt.Sprintf("%s:%d", conf.Server.Host, conf.Server.Port)
 	httpserver := server.New(
 		server.WithAddr(addr),
 		server.WithReadHeaderTimeout(conf.Server.ReadHeaderTimeout),
 		server.WithModelProviders(modelProviders),
+		server.WithLogger(logger),
+		server.WithClientKeys(clientKeys),
 	)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

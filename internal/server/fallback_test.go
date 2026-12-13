@@ -1,8 +1,10 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -36,6 +38,8 @@ func TestFallback(t *testing.T) {
 		{"503 then ok", perr(503), nil, 200, "second", "2", 1},
 		{"429 then ok", perr(429), nil, 200, "second", "2", 1},
 		{"401 then ok (first key broken)", perr(401), nil, 200, "second", "2", 1},
+		{"402 then ok (first out of credits)", perr(402), nil, 200, "second", "2", 1},
+		{"all fail, last is 402: gateway problem", perr(503), perr(402), 502, "second", "2", 1},
 		{"network error then ok", errors.New("connection refused"), nil, 200, "second", "2", 1},
 		{"provider timeout then ok", context.DeadlineExceeded, nil, 200, "second", "2", 1},
 		{"400 stops: same request fails everywhere", perr(400), nil, 400, "first", "1", 0},
@@ -64,25 +68,31 @@ func TestFallbackStopsWhenClientIsGone(t *testing.T) {
 	var secondCalls int
 	ctx, cancel := context.WithCancel(context.Background())
 	// The first provider fails *and* the client hangs up while it's running.
-	first := cancelingProvider{cancel: cancel}
+	first := cancelingProvider{cancel: cancel, calls: new(int)}
 	second := stubProvider{name: "second", resp: okResp, calls: &secondCalls}
 	srv := newTestServer(map[string][]provider.Provider{"m": {first, second}})
 
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/chat/completions",
 		strings.NewReader(`{"model":"m","messages":[{"role":"user","content":"hi"}]}`))
+	req.Header.Set("Authorization", "Bearer "+testKey)
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
+	require.Equal(t, 1, *first.calls, "the first provider must have been reached (not a 401)")
 
 	assert.Equal(t, 0, secondCalls, "nobody is waiting: don't spend money on the next provider")
 }
 
 // cancelingProvider simulates the client disconnecting mid-call: it cancels
 // the request context and fails with a retryable error.
-type cancelingProvider struct{ cancel context.CancelFunc }
+type cancelingProvider struct {
+	cancel context.CancelFunc
+	calls  *int
+}
 
 func (c cancelingProvider) Name() string        { return "first" }
 func (c cancelingProvider) Type() provider.Type { return "stub" }
 func (c cancelingProvider) Chat(context.Context, api.ChatRequest) (api.ChatResponse, error) {
+	*c.calls++
 	c.cancel()
 	return api.ChatResponse{}, perr(503)
 }
@@ -101,6 +111,7 @@ func TestIsRetryable(t *testing.T) {
 		{"404", perr(404), false},
 		{"422", perr(422), false},
 		{"401", perr(401), true},
+		{"402 out of credits", perr(402), true},
 		{"403", perr(403), true},
 		{"408", perr(408), true},
 		{"429", perr(429), true},
@@ -133,4 +144,30 @@ func TestIsRetryable_RealClientTimeout(t *testing.T) {
 	require.Error(t, err)
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.True(t, provider.IsRetryable(err))
+}
+
+func TestFallbackWarnLogsCarryRequestID(t *testing.T) {
+	var logs bytes.Buffer
+	first := stubProvider{name: "first", err: perr(503)}
+	second := stubProvider{name: "second", resp: okResp}
+	srv := New(
+		WithModelProviders(map[string][]provider.Provider{"m": {first, second}}),
+		WithClientKeys(map[string]string{hashKey(testKey): "test-client"}),
+		WithLogger(slog.New(slog.NewJSONHandler(&logs, nil))),
+	)
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions",
+		strings.NewReader(`{"model":"m","messages":[{"role":"user","content":"hi"}]}`))
+	req.Header.Set("Authorization", "Bearer "+testKey)
+	req.Header.Set("X-Request-ID", "req-7")
+	srv.ServeHTTP(httptest.NewRecorder(), req)
+
+	var warn string
+	for _, line := range strings.Split(logs.String(), "\n") {
+		if strings.Contains(line, `"msg":"provider failed"`) {
+			warn = line
+		}
+	}
+	require.NotEmpty(t, warn)
+	assert.Contains(t, warn, `"request_id":"req-7"`)
 }
