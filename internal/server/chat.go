@@ -1,13 +1,16 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/HIMMIREDA/llmgw/internal/api"
+	"github.com/HIMMIREDA/llmgw/internal/cache"
 	"github.com/HIMMIREDA/llmgw/internal/httpx"
 	"github.com/HIMMIREDA/llmgw/internal/middleware"
 	"github.com/HIMMIREDA/llmgw/internal/provider"
@@ -19,7 +22,7 @@ const (
 
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
-
+	w.Header().Set("Content-Type", "application/json")
 	var chatRequest api.ChatRequest
 	if err := json.NewDecoder(r.Body).Decode(&chatRequest); err != nil {
 		var tooBig *http.MaxBytesError
@@ -50,13 +53,49 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	clientName := middleware.ClientName(r.Context())
 	log := s.logger.With("request_id", middleware.RequestID(r.Context()))
+	useCache := s.cache != nil && r.Header.Get("Cache-Control") != "no-cache"
+	var cacheKey string
+	if useCache {
+		var err error
+		cacheKey, err = cache.Key(clientName, chatRequest)
+		if err != nil {
+			useCache = false
+			log.Warn("failed while building cache key", "client", clientName, "err", err)
+		} else {
+			getCtx, cancel := context.WithTimeout(r.Context(), 100*time.Millisecond)
+			body, found, err := s.cache.Get(getCtx, cacheKey)
+			cancel()
+			if found {
+				w.Header().Set(httpx.CacheHeader, "HIT")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(body)
+				return
+			}
+
+			if err != nil {
+				log.Warn("error while getting cache", "client", clientName, "cacheKey", cacheKey, "err", err)
+			}
+			w.Header().Set(httpx.CacheHeader, "MISS")
+		}
+	}
+
 	var lastErr error
 	for i, p := range providers {
 		w.Header().Set(httpx.ProviderHeader, p.Name())
 		w.Header().Set(httpx.ProviderAttemptsHeader, strconv.Itoa(i+1))
 		resp, err := p.Chat(r.Context(), chatRequest)
 		if err == nil {
+			if useCache {
+				if b, err := json.Marshal(resp); err == nil {
+					setCtx, cancel := context.WithTimeout(r.Context(), 100*time.Millisecond)
+					if err = s.cache.Set(setCtx, cacheKey, b, s.cacheTTL); err != nil {
+						log.Warn("error while setting cache", "client", clientName, "cacheKey", cacheKey, "err", err)
+					}
+					cancel()
+				}
+			}
 			httpx.WriteJSON(w, http.StatusOK, resp)
 			return
 		}

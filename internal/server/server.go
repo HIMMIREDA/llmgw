@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/HIMMIREDA/llmgw/internal/cache"
 	"github.com/HIMMIREDA/llmgw/internal/middleware"
 	"github.com/HIMMIREDA/llmgw/internal/provider"
 )
@@ -19,6 +20,8 @@ type Server struct {
 	server         *http.Server
 	modelProviders map[string][]provider.Provider
 	clientKeys     map[string]string
+	cache          cache.Cache
+	cacheTTL       time.Duration
 }
 
 type Route struct {
@@ -109,5 +112,14 @@ func WithLogger(logger *slog.Logger) OptionFunc {
 func WithClientKeys(keys map[string]string) OptionFunc {
 	return func(s *Server) {
 		s.clientKeys = keys
+	}
+}
+
+func WithCache(c cache.Cache, ttl time.Duration) OptionFunc {
+	return func(s *Server) {
+		if c != nil {
+			s.cache = c
+			s.cacheTTL = ttl
+		}
 	}
 }

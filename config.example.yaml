@@ -26,3 +26,7 @@ clientKeys:
   - name: local-dev
     # make one with: echo -n "sk-your-key" | sha256sum
     keyHash: ad563f0eb011bcc37400e7e26e6ab1a42e14b4c6c11ce96975e2f36ccdd2db40  # sha256("sk-llmgw-dev-123")
+
+cache:   # optional, if not provided, no caching is used
+  redisURL: redis://localhost:6379/0
+  ttl: 1h
