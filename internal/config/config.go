@@ -20,9 +20,9 @@ type Config struct {
 	Server     ServerConfig              `yaml:"server"`
 	Providers  map[string]ProviderConfig `yaml:"providers"`
 	Routes     map[string][]string       `yaml:"routes"`
-	Prices     map[string]Price          `yaml:"prices"`
 	ClientKeys []ClientKey               `yaml:"clientKeys"`
 	Cache      *CacheConfig              `yaml:"cache"`
+	Usage      *UsageConfig              `yaml:"usage"`
 }
 
 type ServerConfig struct {
@@ -32,12 +32,16 @@ type ServerConfig struct {
 }
 
 type ProviderConfig struct {
-	ProviderType string        `yaml:"type,omitempty"`
-	BaseURL      string        `yaml:"baseURL"`
-	APIKeyEnv    string        `yaml:"apiKeyEnv"`
-	Timeout      time.Duration `yaml:"timeout"`
+	ProviderType string           `yaml:"type,omitempty"`
+	BaseURL      string           `yaml:"baseURL"`
+	APIKeyEnv    string           `yaml:"apiKeyEnv"`
+	Timeout      time.Duration    `yaml:"timeout"`
+	Prices       map[string]Price `yaml:"prices"`
 }
 
+type UsageConfig struct {
+	PostgresURL string `yaml:"postgresURL"`
+}
 type Price struct {
 	Input  float64 `yaml:"input"`
 	Output float64 `yaml:"output"`
@@ -125,6 +129,21 @@ func validate(cfg Config) error {
 		for _, name := range providers {
 			if _, ok := cfg.Providers[name]; !ok {
 				errs = append(errs, fmt.Errorf("routes.%s: unknown provider %q", model, name))
+				continue
+			}
+			if _, ok := cfg.Providers[name].Prices[model]; !ok {
+				errs = append(errs, fmt.Errorf("providers.%s: needs prices for %q", name, model))
+			}
+		}
+	}
+
+	for providerName, provider := range cfg.Providers {
+		for _, price := range provider.Prices {
+			if price.Input < 0 {
+				errs = append(errs, fmt.Errorf("providers.%s.prices.input: must be > 0", providerName))
+			}
+			if price.Output < 0 {
+				errs = append(errs, fmt.Errorf("providers.%s.prices.output: must be > 0", providerName))
 			}
 		}
 	}
@@ -164,6 +183,11 @@ func validate(cfg Config) error {
 	if cfg.Cache != nil && cfg.Cache.TTL <= 0 {
 		errs = append(errs, fmt.Errorf("cache.ttl: must be > 0"))
 	}
+
+	if cfg.Usage != nil && cfg.Usage.PostgresURL == "" {
+		errs = append(errs, fmt.Errorf("usage.postgresURL: cannot be empty"))
+	}
+
 	return errors.Join(errs...)
 }
 

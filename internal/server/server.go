@@ -11,6 +11,8 @@ import (
 	"github.com/HIMMIREDA/llmgw/internal/middleware"
 	"github.com/HIMMIREDA/llmgw/internal/provider"
 	"github.com/HIMMIREDA/llmgw/internal/ratelimit"
+
+	"github.com/HIMMIREDA/llmgw/internal/usage"
 )
 
 // *Server must implement http.Handler (ServeHTTP).
@@ -24,6 +26,8 @@ type Server struct {
 	cache          cache.Cache
 	cacheTTL       time.Duration
 	rateLimiter    ratelimit.RateLimiter
+	usageStore     usage.Store
+	usageRecorder  *usage.Recorder
 }
 
 type Route struct {
@@ -131,5 +135,22 @@ func WithCache(c cache.Cache, ttl time.Duration) OptionFunc {
 func WithRateLimiter(rateLimiter ratelimit.RateLimiter) OptionFunc {
 	return func(s *Server) {
 		s.rateLimiter = rateLimiter
+
+	}
+}
+
+func WithUsageStore(usageStore usage.Store) OptionFunc {
+	return func(server *Server) {
+		if usageStore != nil {
+			server.usageStore = usageStore
+		}
+	}
+}
+
+func WithUsageRecorder(usageRecorder *usage.Recorder) OptionFunc {
+	return func(server *Server) {
+		if usageRecorder != nil {
+			server.usageRecorder = usageRecorder
+		}
 	}
 }
