@@ -76,7 +76,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 					RequestID:        requestID,
 					Client:           clientName,
 					Model:            chatRequest.Model,
-					Provider:         "cache",
+					Provider:         usage.ProviderCache,
 					PromptTokens:     cached.Usage.PromptTokens,
 					CompletionTokens: cached.Usage.CompletionTokens,
 					CostUSD:          0,

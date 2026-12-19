@@ -29,6 +29,7 @@ type Server struct {
 	usageStore     usage.Store
 	usageRecorder  *usage.Recorder
 	prices         usage.Prices
+	now            func() time.Time
 }
 
 type Route struct {
@@ -43,6 +44,7 @@ type OptionFunc func(*Server)
 func New(options ...OptionFunc) *Server {
 	s := &Server{
 		logger: slog.Default(),
+		now:    time.Now,
 		server: &http.Server{
 			Handler:           nil,
 			ReadHeaderTimeout: 5 * time.Second,
@@ -73,6 +75,7 @@ func (s *Server) routes() []Route {
 	return []Route{
 		{path: "/healthz", method: http.MethodGet, handler: s.handleGetHealth, public: true},
 		{path: "/v1/chat/completions", method: http.MethodPost, handler: s.handleChat, public: false},
+		{path: "/v1/usage", method: http.MethodGet, handler: s.handleGetUsage, public: false},
 	}
 }
 

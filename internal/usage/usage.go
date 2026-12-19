@@ -14,11 +14,13 @@ type Event struct {
 }
 
 type ModelUsage struct {
-	Model                          string
+	Model, Provider                string
 	Requests, CachedRequests       int
 	PromptTokens, CompletionTokens int
 	CostUSD                        float64
 }
+
+const ProviderCache = "cache"
 
 type Price struct {
 	Input  float64

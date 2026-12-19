@@ -21,6 +21,7 @@ const insetUsageEventSQL = `
 
 const getSummarySQL = `
 	SELECT model,
+       provider,
        COUNT(*)                             AS requests,
        COUNT(*) FILTER (WHERE cached)       AS cached_requests,
        COALESCE(SUM(prompt_tokens), 0)      AS prompt_tokens,
@@ -28,8 +29,8 @@ const getSummarySQL = `
        COALESCE(SUM(cost_usd), 0)           AS cost_usd
 	FROM usage_events
 	WHERE client = $1 AND created_at >= $2 AND created_at < $3
-	GROUP BY model
-	ORDER BY model
+	GROUP BY model, provider
+	ORDER BY model, provider
 `
 
 type Postgres struct {
@@ -79,7 +80,7 @@ func (db *Postgres) Summary(ctx context.Context, client string, from, to time.Ti
 	}
 	usage, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ModelUsage, error) {
 		var u ModelUsage
-		err := row.Scan(&u.Model, &u.Requests, &u.CachedRequests, &u.PromptTokens, &u.CompletionTokens, &u.CostUSD)
+		err := row.Scan(&u.Model, &u.Provider, &u.Requests, &u.CachedRequests, &u.PromptTokens, &u.CompletionTokens, &u.CostUSD)
 		return u, err
 	})
 	if err != nil {
