@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/HIMMIREDA/llmgw/internal/metrics"
 )
 
 type Recorder struct {
@@ -14,13 +16,14 @@ type Recorder struct {
 	mu      *sync.RWMutex
 	closed  bool // protected by mu
 	logger  *slog.Logger
+	metrics *metrics.Metrics
 }
 
 type job struct {
 	event Event
 }
 
-func NewRecorder(usageStore Store, logger *slog.Logger, bufferSize int, numOfWorkers int) *Recorder {
+func NewRecorder(usageStore Store, metrics *metrics.Metrics, logger *slog.Logger, bufferSize int, numOfWorkers int) *Recorder {
 	recorder := &Recorder{
 		Store:   usageStore,
 		jobChan: make(chan job, bufferSize),

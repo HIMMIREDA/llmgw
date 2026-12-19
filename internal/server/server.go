@@ -8,11 +8,13 @@ import (
 	"time"
 
 	"github.com/HIMMIREDA/llmgw/internal/cache"
+	"github.com/HIMMIREDA/llmgw/internal/metrics"
 	"github.com/HIMMIREDA/llmgw/internal/middleware"
 	"github.com/HIMMIREDA/llmgw/internal/provider"
 	"github.com/HIMMIREDA/llmgw/internal/ratelimit"
-
 	"github.com/HIMMIREDA/llmgw/internal/usage"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 // *Server must implement http.Handler (ServeHTTP).
@@ -29,6 +31,8 @@ type Server struct {
 	usageStore     usage.Store
 	usageRecorder  *usage.Recorder
 	prices         usage.Prices
+	metricRegistry *prometheus.Registry
+	metrics        *metrics.Metrics
 	now            func() time.Time
 }
 
@@ -42,6 +46,7 @@ type Route struct {
 type OptionFunc func(*Server)
 
 func New(options ...OptionFunc) *Server {
+
 	s := &Server{
 		logger: slog.Default(),
 		now:    time.Now,
@@ -76,6 +81,7 @@ func (s *Server) routes() []Route {
 		{path: "/healthz", method: http.MethodGet, handler: s.handleGetHealth, public: true},
 		{path: "/v1/chat/completions", method: http.MethodPost, handler: s.handleChat, public: false},
 		{path: "/v1/usage", method: http.MethodGet, handler: s.handleGetUsage, public: false},
+		{path: "/metrics", method: http.MethodGet, handler: promhttp.HandlerFor(s.metricRegistry, promhttp.HandlerOpts{}).ServeHTTP, public: true},
 	}
 }
 
@@ -94,6 +100,7 @@ func (s *Server) configureRouter() {
 	var h http.Handler = mux
 	h = middleware.Logging(s.logger)(h)
 	h = middleware.WithRequestID()(h)
+	h = middleware.MetricRecord(s.metrics)(h)
 	s.server.Handler = h
 }
 
@@ -162,5 +169,12 @@ func WithUsageRecorder(usageRecorder *usage.Recorder) OptionFunc {
 func WithPrices(p usage.Prices) OptionFunc {
 	return func(s *Server) {
 		s.prices = p
+	}
+}
+
+func WithMetrics(reg *prometheus.Registry, m *metrics.Metrics) OptionFunc {
+	return func(s *Server) {
+		s.metricRegistry = reg
+		s.metrics = m
 	}
 }

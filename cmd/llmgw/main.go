@@ -13,11 +13,14 @@ import (
 
 	"github.com/HIMMIREDA/llmgw/internal/cache"
 	"github.com/HIMMIREDA/llmgw/internal/config"
+	"github.com/HIMMIREDA/llmgw/internal/metrics"
 	"github.com/HIMMIREDA/llmgw/internal/provider"
 	"github.com/HIMMIREDA/llmgw/internal/provider/factory"
 	"github.com/HIMMIREDA/llmgw/internal/ratelimit"
 	"github.com/HIMMIREDA/llmgw/internal/server"
 	"github.com/HIMMIREDA/llmgw/internal/usage"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
 )
 
 func buildModelProviders(conf config.Config) (map[string][]provider.Provider, error) {
@@ -82,6 +85,19 @@ func buildPrices(conf config.Config) usage.Prices {
 	return prices
 }
 
+func setupMetrics() (*prometheus.Registry, *metrics.Metrics) {
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(
+		collectors.NewGoCollector(),
+		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
+	)
+
+	// register custom metrics
+	customMetrics := metrics.New(reg)
+
+	return reg, customMetrics
+}
+
 func setupCache(conf config.Config, logger *slog.Logger) *cache.Redis {
 	var redisCache *cache.Redis
 	if conf.Cache != nil {
@@ -130,6 +146,8 @@ func run() error {
 		return err
 	}
 
+	metricsRegistry, customMetrics := setupMetrics()
+
 	redisCache := setupCache(conf, logger)
 	if redisCache != nil {
 		defer redisCache.Close()
@@ -140,7 +158,7 @@ func run() error {
 	usageStore := setupUsageStore(conf, logger)
 	var usageRecorder *usage.Recorder
 	if usageStore != nil {
-		usageRecorder = usage.NewRecorder(usageStore, logger, bufferSize, numOfWorkers)
+		usageRecorder = usage.NewRecorder(usageStore, customMetrics, logger, bufferSize, numOfWorkers)
 		defer usageStore.Close()
 		defer usageRecorder.Close()
 	}
@@ -173,6 +191,7 @@ func run() error {
 		server.WithClientKeys(clientKeys),
 		server.WithRateLimiter(limiter),
 		server.WithPrices(modelPrices),
+		server.WithMetrics(metricsRegistry, customMetrics),
 	}
 	if redisCache != nil {
 		opts = append(opts, server.WithCache(redisCache, conf.Cache.TTL))
