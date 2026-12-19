@@ -28,6 +28,7 @@ type Server struct {
 	rateLimiter    ratelimit.RateLimiter
 	usageStore     usage.Store
 	usageRecorder  *usage.Recorder
+	prices         usage.Prices
 }
 
 type Route struct {
@@ -140,17 +141,23 @@ func WithRateLimiter(rateLimiter ratelimit.RateLimiter) OptionFunc {
 }
 
 func WithUsageStore(usageStore usage.Store) OptionFunc {
-	return func(server *Server) {
+	return func(s *Server) {
 		if usageStore != nil {
-			server.usageStore = usageStore
+			s.usageStore = usageStore
 		}
 	}
 }
 
 func WithUsageRecorder(usageRecorder *usage.Recorder) OptionFunc {
-	return func(server *Server) {
+	return func(s *Server) {
 		if usageRecorder != nil {
-			server.usageRecorder = usageRecorder
+			s.usageRecorder = usageRecorder
 		}
+	}
+}
+
+func WithPrices(p usage.Prices) OptionFunc {
+	return func(s *Server) {
+		s.prices = p
 	}
 }

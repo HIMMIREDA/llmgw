@@ -43,10 +43,12 @@ func NewPostgres(ctx context.Context, connString string) (*Postgres, error) {
 	}
 
 	if err = pool.Ping(ctx); err != nil {
+		pool.Close()
 		return nil, err
 	}
 
 	if _, err := pool.Exec(ctx, schemaSQL); err != nil {
+		pool.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
 

@@ -65,6 +65,23 @@ func buildClientKeys(conf config.Config) map[string]string {
 	return clientKeys
 }
 
+func buildPrices(conf config.Config) usage.Prices {
+	prices := make(usage.Prices)
+	for providerName, providerConf := range conf.Providers {
+		for modelName, price := range providerConf.Prices {
+			if _, ok := prices[providerName]; !ok {
+				prices[providerName] = make(map[string]usage.Price)
+			}
+			prices[providerName][modelName] = usage.Price{
+				Input:  price.Input,
+				Output: price.Output,
+			}
+		}
+	}
+
+	return prices
+}
+
 func setupCache(conf config.Config, logger *slog.Logger) *cache.Redis {
 	var redisCache *cache.Redis
 	if conf.Cache != nil {
@@ -119,10 +136,11 @@ func run() error {
 	}
 
 	numOfWorkers := 10
+	bufferSize := 10000
 	usageStore := setupUsageStore(conf, logger)
-	var usageRecorder *usage.Recorder = nil
+	var usageRecorder *usage.Recorder
 	if usageStore != nil {
-		usageRecorder = usage.NewRecorder(usageStore, logger, numOfWorkers)
+		usageRecorder = usage.NewRecorder(usageStore, logger, bufferSize, numOfWorkers)
 		defer usageStore.Close()
 		defer usageRecorder.Close()
 	}
@@ -143,6 +161,8 @@ func run() error {
 		limiter = ratelimit.New(clientLimits)
 	}
 
+	modelPrices := buildPrices(conf)
+
 	addr := fmt.Sprintf("%s:%d", conf.Server.Host, conf.Server.Port)
 
 	opts := []server.OptionFunc{
@@ -152,12 +172,14 @@ func run() error {
 		server.WithLogger(logger),
 		server.WithClientKeys(clientKeys),
 		server.WithRateLimiter(limiter),
+		server.WithPrices(modelPrices),
 	}
 	if redisCache != nil {
 		opts = append(opts, server.WithCache(redisCache, conf.Cache.TTL))
 	}
 	if usageStore != nil {
 		opts = append(opts, server.WithUsageStore(usageStore))
+		opts = append(opts, server.WithUsageRecorder(usageRecorder))
 	}
 
 	httpserver := server.New(opts...)

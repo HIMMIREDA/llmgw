@@ -14,6 +14,7 @@ import (
 	"github.com/HIMMIREDA/llmgw/internal/httpx"
 	"github.com/HIMMIREDA/llmgw/internal/middleware"
 	"github.com/HIMMIREDA/llmgw/internal/provider"
+	"github.com/HIMMIREDA/llmgw/internal/usage"
 )
 
 const (
@@ -54,7 +55,8 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	clientName := middleware.ClientName(r.Context())
-	log := s.logger.With("request_id", middleware.RequestID(r.Context()))
+	requestID := middleware.RequestID(r.Context())
+	log := s.logger.With("request_id", requestID)
 	useCache := s.cache != nil && r.Header.Get("Cache-Control") != "no-cache"
 	var cacheKey string
 	if useCache {
@@ -68,6 +70,19 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			body, found, err := s.cache.Get(getCtx, cacheKey)
 			cancel()
 			if found {
+				var cached api.ChatResponse
+				_ = json.Unmarshal(body, &cached)
+				s.usageRecorder.Record(usage.Event{
+					RequestID:        requestID,
+					Client:           clientName,
+					Model:            chatRequest.Model,
+					Provider:         "cache",
+					PromptTokens:     cached.Usage.PromptTokens,
+					CompletionTokens: cached.Usage.CompletionTokens,
+					CostUSD:          0,
+					Cached:           true,
+					CreatedAt:        time.Time{},
+				})
 				w.Header().Set(httpx.CacheHeader, "HIT")
 				w.WriteHeader(http.StatusOK)
 				_, _ = w.Write(body)
@@ -96,6 +111,19 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 					cancel()
 				}
 			}
+			price, _ := s.prices.Lookup(p.Name(), chatRequest.Model)
+
+			s.usageRecorder.Record(usage.Event{
+				RequestID:        requestID,
+				Client:           clientName,
+				Model:            chatRequest.Model,
+				Provider:         p.Name(),
+				PromptTokens:     resp.Usage.PromptTokens,
+				CompletionTokens: resp.Usage.CompletionTokens,
+				CostUSD:          usage.Cost(price, resp.Usage),
+				Cached:           false,
+				CreatedAt:        time.Time{},
+			})
 			httpx.WriteJSON(w, http.StatusOK, resp)
 			return
 		}

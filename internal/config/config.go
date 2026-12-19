@@ -138,12 +138,12 @@ func validate(cfg Config) error {
 	}
 
 	for providerName, provider := range cfg.Providers {
-		for _, price := range provider.Prices {
+		for modelName, price := range provider.Prices {
 			if price.Input < 0 {
-				errs = append(errs, fmt.Errorf("providers.%s.prices.input: must be > 0", providerName))
+				errs = append(errs, fmt.Errorf("providers.%s.prices.%s.input: must be >= 0", providerName, modelName))
 			}
 			if price.Output < 0 {
-				errs = append(errs, fmt.Errorf("providers.%s.prices.output: must be > 0", providerName))
+				errs = append(errs, fmt.Errorf("providers.%s.prices.%s.output: must be >= 0", providerName, modelName))
 			}
 		}
 	}
