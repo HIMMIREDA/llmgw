@@ -17,6 +17,7 @@ import (
 	"github.com/HIMMIREDA/llmgw/internal/provider/factory"
 	"github.com/HIMMIREDA/llmgw/internal/ratelimit"
 	"github.com/HIMMIREDA/llmgw/internal/server"
+	"github.com/HIMMIREDA/llmgw/internal/usage"
 )
 
 func buildModelProviders(conf config.Config) (map[string][]provider.Provider, error) {
@@ -64,16 +65,27 @@ func buildClientKeys(conf config.Config) map[string]string {
 	return clientKeys
 }
 
-func run() error {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	conf, err := config.Load(os.Getenv("CONFIG_PATH"))
-	if err != nil {
-		return err
+func buildPrices(conf config.Config) usage.Prices {
+	prices := make(usage.Prices)
+	for providerName, providerConf := range conf.Providers {
+		for modelName, price := range providerConf.Prices {
+			if _, ok := prices[providerName]; !ok {
+				prices[providerName] = make(map[string]usage.Price)
+			}
+			prices[providerName][modelName] = usage.Price{
+				Input:  price.Input,
+				Output: price.Output,
+			}
+		}
 	}
 
-	var redisCache *cache.Redis
+	return prices
+}
 
+func setupCache(conf config.Config, logger *slog.Logger) *cache.Redis {
+	var redisCache *cache.Redis
 	if conf.Cache != nil {
+		var err error
 		if redisCache, err = cache.NewRedis(conf.Cache.RedisURL); err != nil {
 			redisCache = nil
 			logger.Warn("error occurred while connecting to redis instance, continuing without a cache : ", "error", err.Error())
@@ -89,9 +101,48 @@ func run() error {
 	} else {
 		logger.Info("no redis configuration found, continuing without a cache")
 	}
+	return redisCache
+}
 
+func setupUsageStore(conf config.Config, logger *slog.Logger) *usage.Postgres {
+	var usageStore *usage.Postgres
+	if conf.Usage != nil {
+		var err error
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		if usageStore, err = usage.NewPostgres(ctx, conf.Usage.PostgresURL); err != nil {
+			if usageStore != nil {
+				usageStore.Close()
+			}
+			usageStore = nil
+			logger.Warn("error occurred while connecting to postgreSQL, continuing without a usage store : ", "error", err.Error())
+		}
+		cancel()
+	} else {
+		logger.Info("no usage configuration found, continuing without a usage store")
+	}
+	return usageStore
+}
+
+func run() error {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	conf, err := config.Load(os.Getenv("CONFIG_PATH"))
+	if err != nil {
+		return err
+	}
+
+	redisCache := setupCache(conf, logger)
 	if redisCache != nil {
 		defer redisCache.Close()
+	}
+
+	numOfWorkers := 10
+	bufferSize := 10000
+	usageStore := setupUsageStore(conf, logger)
+	var usageRecorder *usage.Recorder
+	if usageStore != nil {
+		usageRecorder = usage.NewRecorder(usageStore, logger, bufferSize, numOfWorkers)
+		defer usageStore.Close()
+		defer usageRecorder.Close()
 	}
 
 	modelProviders, err := buildModelProviders(conf)
@@ -110,6 +161,8 @@ func run() error {
 		limiter = ratelimit.New(clientLimits)
 	}
 
+	modelPrices := buildPrices(conf)
+
 	addr := fmt.Sprintf("%s:%d", conf.Server.Host, conf.Server.Port)
 
 	opts := []server.OptionFunc{
@@ -119,9 +172,14 @@ func run() error {
 		server.WithLogger(logger),
 		server.WithClientKeys(clientKeys),
 		server.WithRateLimiter(limiter),
+		server.WithPrices(modelPrices),
 	}
 	if redisCache != nil {
 		opts = append(opts, server.WithCache(redisCache, conf.Cache.TTL))
+	}
+	if usageStore != nil {
+		opts = append(opts, server.WithUsageStore(usageStore))
+		opts = append(opts, server.WithUsageRecorder(usageRecorder))
 	}
 
 	httpserver := server.New(opts...)

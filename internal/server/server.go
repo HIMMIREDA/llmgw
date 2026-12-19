@@ -11,6 +11,8 @@ import (
 	"github.com/HIMMIREDA/llmgw/internal/middleware"
 	"github.com/HIMMIREDA/llmgw/internal/provider"
 	"github.com/HIMMIREDA/llmgw/internal/ratelimit"
+
+	"github.com/HIMMIREDA/llmgw/internal/usage"
 )
 
 // *Server must implement http.Handler (ServeHTTP).
@@ -24,6 +26,10 @@ type Server struct {
 	cache          cache.Cache
 	cacheTTL       time.Duration
 	rateLimiter    ratelimit.RateLimiter
+	usageStore     usage.Store
+	usageRecorder  *usage.Recorder
+	prices         usage.Prices
+	now            func() time.Time
 }
 
 type Route struct {
@@ -38,6 +44,7 @@ type OptionFunc func(*Server)
 func New(options ...OptionFunc) *Server {
 	s := &Server{
 		logger: slog.Default(),
+		now:    time.Now,
 		server: &http.Server{
 			Handler:           nil,
 			ReadHeaderTimeout: 5 * time.Second,
@@ -68,6 +75,7 @@ func (s *Server) routes() []Route {
 	return []Route{
 		{path: "/healthz", method: http.MethodGet, handler: s.handleGetHealth, public: true},
 		{path: "/v1/chat/completions", method: http.MethodPost, handler: s.handleChat, public: false},
+		{path: "/v1/usage", method: http.MethodGet, handler: s.handleGetUsage, public: false},
 	}
 }
 
@@ -131,5 +139,28 @@ func WithCache(c cache.Cache, ttl time.Duration) OptionFunc {
 func WithRateLimiter(rateLimiter ratelimit.RateLimiter) OptionFunc {
 	return func(s *Server) {
 		s.rateLimiter = rateLimiter
+
+	}
+}
+
+func WithUsageStore(usageStore usage.Store) OptionFunc {
+	return func(s *Server) {
+		if usageStore != nil {
+			s.usageStore = usageStore
+		}
+	}
+}
+
+func WithUsageRecorder(usageRecorder *usage.Recorder) OptionFunc {
+	return func(s *Server) {
+		if usageRecorder != nil {
+			s.usageRecorder = usageRecorder
+		}
+	}
+}
+
+func WithPrices(p usage.Prices) OptionFunc {
+	return func(s *Server) {
+		s.prices = p
 	}
 }

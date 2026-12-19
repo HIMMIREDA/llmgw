@@ -3,25 +3,32 @@ server:
   port: 8080
   readHeaderTimeout: 5 # seconds
 providers:
-  mock: {}
+  mock:
+    prices:
+      mock-model: { input: 0, output: 0 }
+
 #  openai:                 # no need for type "openai"  provider name is supported
 #   baseURL: http://localhost:1234/v1
 #   apiKeyEnv: OPENAI_API_KEY
 #   timeout: 120s
+#     prices:
+#       llama-3.3-70b-versatile: { input: 0.59, output: 0.79 }
 #  openrouter:
 #    type: openai       # optional fallsback to providerName
 #    baseURL: http://localhost:1234/v1
 #    apiKeyEnv: OPENROUTER_API_KEY
 #    timeout: 120s
+#     prices:
+#       llama-3.3-70b-versatile: { input: 0.59, output: 0.79 }
 #  anthropic:
 #    baseURL: http://localhost:1234/v1
 #    apiKeyEnv: ANTHROPIC_API_KEY
 #    timeout: 120s
+#     prices:
+#       llama-3.3-70b-versatile: { input: 0.59, output: 0.79 }
 routes:
   mock-model: [mock]
 #  claude-haiku-5-5: [anthropic]
-prices:
-  mock-model: { input: 0, output: 0 }
 clientKeys:
   - name: local-dev
     # make one with: echo -n "sk-your-key" | sha256sum
@@ -33,3 +40,6 @@ clientKeys:
 cache:   # optional, if not provided, no caching is used
   redisURL: redis://localhost:6379/0
   ttl: 1h
+
+usage:            # optional
+  postgresURL: postgres://llmgw:llmgw@localhost:5432/llmgw?sslmode=disable

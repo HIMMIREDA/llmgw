@@ -11,6 +11,22 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: llmgw
+          POSTGRES_PASSWORD: llmgw
+          POSTGRES_DB: llmgw
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U llmgw"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      LLMGW_TEST_POSTGRES_URL: postgres://llmgw:llmgw@localhost:5432/llmgw?sslmode=disable
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6

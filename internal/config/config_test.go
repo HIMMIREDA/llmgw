@@ -21,11 +21,13 @@ providers:
     baseURL: https://api.openai.com/v1
     apiKeyEnv: TEST_OPENAI_KEY
     timeout: 30s
-  mock: {}
+    prices:
+      gpt-4o-mini: { input: 0.15, output: 0.60 }
+  mock:
+    prices:
+      gpt-4o-mini: { input: 0, output: 0 }
 routes:
   gpt-4o-mini: [openai, mock]
-prices:
-  gpt-4o-mini: { input: 0.15, output: 0.60 }
 clientKeys:
   - { name: dev, keyHash: ad563f0eb011bcc37400e7e26e6ab1a42e14b4c6c11ce96975e2f36ccdd2db40 }
 `
@@ -39,7 +41,7 @@ func TestParseValid(t *testing.T) {
 	assert.Equal(t, 8080, cfg.Server.Port)
 	assert.Equal(t, 30*time.Second, cfg.Providers["openai"].Timeout, `"30s" must decode into a time.Duration`)
 	assert.Equal(t, []string{"openai", "mock"}, cfg.Routes["gpt-4o-mini"], "route order is the fallback order")
-	assert.InDelta(t, 0.60, cfg.Prices["gpt-4o-mini"].Output, 1e-9)
+	assert.InDelta(t, 0.60, cfg.Providers["openai"].Prices["gpt-4o-mini"].Output, 1e-9)
 	require.Len(t, cfg.ClientKeys, 1)
 	assert.Equal(t, "dev", cfg.ClientKeys[0].Name)
 	assert.Equal(t, "ad563f0eb011bcc37400e7e26e6ab1a42e14b4c6c11ce96975e2f36ccdd2db40", cfg.ClientKeys[0].KeyHash)
@@ -254,6 +256,42 @@ func TestParseRateLimit(t *testing.T) {
 	for _, tt := range invalid {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := Parse([]byte(withLimit(tt.limit)))
+			require.Error(t, err)
+			assert.ErrorContains(t, err, tt.wantErr)
+		})
+	}
+}
+
+func TestParseUsageAndPrices(t *testing.T) {
+	t.Setenv("TEST_OPENAI_KEY", "sk-test-123")
+
+	t.Run("no usage section", func(t *testing.T) {
+		cfg, err := Parse([]byte(validYAML))
+		require.NoError(t, err)
+		assert.Nil(t, cfg.Usage)
+	})
+
+	t.Run("usage section", func(t *testing.T) {
+		cfg, err := Parse([]byte(validYAML + "usage:\n  postgresURL: postgres://u:p@localhost:5432/llmgw\n"))
+		require.NoError(t, err)
+		require.NotNil(t, cfg.Usage)
+		assert.Equal(t, "postgres://u:p@localhost:5432/llmgw", cfg.Usage.PostgresURL)
+	})
+
+	invalid := []struct {
+		name    string
+		yaml    string
+		wantErr string
+	}{
+		{"usage without url", validYAML + "usage: {}\n", "usage.postgresURL"},
+		{"routed model without price", strings.Replace(validYAML, "      gpt-4o-mini: { input: 0, output: 0 }\n", "      other: { input: 0, output: 0 }\n", 1), `providers.mock: needs prices for "gpt-4o-mini"`},
+		{"negative input price", strings.Replace(validYAML, "{ input: 0.15, output: 0.60 }", "{ input: -1, output: 0.60 }", 1), "providers.openai.prices.gpt-4o-mini.input"},
+		{"negative output price", strings.Replace(validYAML, "{ input: 0.15, output: 0.60 }", "{ input: 0.15, output: -1 }", 1), "providers.openai.prices.gpt-4o-mini.output"},
+		{"old top-level prices", validYAML + "prices:\n  gpt-4o-mini: { input: 1, output: 1 }\n", "prices"},
+	}
+	for _, tt := range invalid {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Parse([]byte(tt.yaml))
 			require.Error(t, err)
 			assert.ErrorContains(t, err, tt.wantErr)
 		})
