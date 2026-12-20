@@ -98,6 +98,9 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 
 	var lastErr error
 	for i, p := range providers {
+		if i > 0 {
+			s.metrics.FallbacksTotal.WithLabelValues(chatRequest.Model).Inc()
+		}
 		w.Header().Set(httpx.ProviderHeader, p.Name())
 		w.Header().Set(httpx.ProviderAttemptsHeader, strconv.Itoa(i+1))
 		resp, err := p.Chat(r.Context(), chatRequest)

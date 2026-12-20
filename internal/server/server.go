@@ -8,11 +8,12 @@ import (
 	"time"
 
 	"github.com/HIMMIREDA/llmgw/internal/cache"
-	"github.com/HIMMIREDA/llmgw/internal/metrics"
+	"github.com/HIMMIREDA/llmgw/internal/metric"
 	"github.com/HIMMIREDA/llmgw/internal/middleware"
 	"github.com/HIMMIREDA/llmgw/internal/provider"
 	"github.com/HIMMIREDA/llmgw/internal/ratelimit"
 	"github.com/HIMMIREDA/llmgw/internal/usage"
+	"github.com/HIMMIREDA/llmgw/internal/usage/recorder"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
@@ -29,10 +30,10 @@ type Server struct {
 	cacheTTL       time.Duration
 	rateLimiter    ratelimit.RateLimiter
 	usageStore     usage.Store
-	usageRecorder  *usage.Recorder
+	usageRecorder  recorder.Recorder
 	prices         usage.Prices
 	metricRegistry *prometheus.Registry
-	metrics        *metrics.Metrics
+	metrics        *metric.Metrics
 	now            func() time.Time
 }
 
@@ -158,7 +159,7 @@ func WithUsageStore(usageStore usage.Store) OptionFunc {
 	}
 }
 
-func WithUsageRecorder(usageRecorder *usage.Recorder) OptionFunc {
+func WithUsageRecorder(usageRecorder recorder.Recorder) OptionFunc {
 	return func(s *Server) {
 		if usageRecorder != nil {
 			s.usageRecorder = usageRecorder
@@ -172,7 +173,7 @@ func WithPrices(p usage.Prices) OptionFunc {
 	}
 }
 
-func WithMetrics(reg *prometheus.Registry, m *metrics.Metrics) OptionFunc {
+func WithMetrics(reg *prometheus.Registry, m *metric.Metrics) OptionFunc {
 	return func(s *Server) {
 		s.metricRegistry = reg
 		s.metrics = m

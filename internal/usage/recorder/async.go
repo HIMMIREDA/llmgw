@@ -1,4 +1,4 @@
-package usage
+package recorder
 
 import (
 	"context"
@@ -6,25 +6,24 @@ import (
 	"sync"
 	"time"
 
-	"github.com/HIMMIREDA/llmgw/internal/metrics"
+	"github.com/HIMMIREDA/llmgw/internal/usage"
 )
 
-type Recorder struct {
-	Store   Store
+type AsyncRecorder struct {
+	Store   usage.Store
 	jobChan chan job
 	wg      *sync.WaitGroup
 	mu      *sync.RWMutex
 	closed  bool // protected by mu
 	logger  *slog.Logger
-	metrics *metrics.Metrics
 }
 
 type job struct {
-	event Event
+	event usage.Event
 }
 
-func NewRecorder(usageStore Store, metrics *metrics.Metrics, logger *slog.Logger, bufferSize int, numOfWorkers int) *Recorder {
-	recorder := &Recorder{
+func NewAsyncRecorder(usageStore usage.Store, logger *slog.Logger, bufferSize int, numOfWorkers int) *AsyncRecorder {
+	recorder := &AsyncRecorder{
 		Store:   usageStore,
 		jobChan: make(chan job, bufferSize),
 		wg:      &sync.WaitGroup{},
@@ -36,13 +35,13 @@ func NewRecorder(usageStore Store, metrics *metrics.Metrics, logger *slog.Logger
 	return recorder
 }
 
-func (recorder *Recorder) createWorkerPool(numOfWorkers int) {
+func (recorder *AsyncRecorder) createWorkerPool(numOfWorkers int) {
 	for range numOfWorkers {
 		recorder.wg.Go(recorder.worker)
 	}
 }
 
-func (recorder *Recorder) worker() {
+func (recorder *AsyncRecorder) worker() {
 	for job := range recorder.jobChan {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		err := recorder.Store.Record(ctx, job.event)
@@ -56,24 +55,26 @@ func (recorder *Recorder) worker() {
 
 // Record for now use a buffered go channel, an improvement will be use a kafka broker to avoid dropping usage events
 // @TODO: use kafka paired with consumers to record usage events
-func (recorder *Recorder) Record(event Event) {
+func (recorder *AsyncRecorder) Record(event usage.Event) bool {
 	if recorder == nil {
-		return
+		return true
 	}
 	recorder.mu.RLock()
 	defer recorder.mu.RUnlock()
 	if recorder.closed {
-		return
+		return false
 	}
 
 	select {
 	case recorder.jobChan <- job{event: event}:
+		return true
 	default:
 		recorder.logger.Warn("unable to write usage into recorder channel")
+		return false
 	}
 }
 
-func (recorder *Recorder) Close() {
+func (recorder *AsyncRecorder) Close() {
 	recorder.mu.Lock()
 	if recorder.closed {
 		recorder.mu.Unlock()
