@@ -18,6 +18,7 @@ import (
 	"github.com/HIMMIREDA/llmgw/internal/api"
 	"github.com/HIMMIREDA/llmgw/internal/provider"
 	"github.com/HIMMIREDA/llmgw/internal/usage"
+	"github.com/HIMMIREDA/llmgw/internal/usage/recorder"
 )
 
 type fakeUsageStore struct {
@@ -50,9 +51,9 @@ func (f *fakeUsageStore) recorded() []usage.Event {
 
 var usageNow = time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 
-func newUsageServer(t *testing.T, store *fakeUsageStore, providers []provider.Provider, extra ...OptionFunc) (*Server, *usage.Recorder) {
+func newUsageServer(t *testing.T, store *fakeUsageStore, providers []provider.Provider, extra ...OptionFunc) (*Server, *recorder.AsyncRecorder) {
 	t.Helper()
-	rec := usage.NewRecorder(store, slog.New(slog.NewTextHandler(io.Discard, nil)), 100, 1)
+	rec := recorder.NewAsyncRecorder(store, slog.New(slog.NewTextHandler(io.Discard, nil)), 100, 1)
 	t.Cleanup(rec.Close)
 	opts := []OptionFunc{
 		WithModelProviders(map[string][]provider.Provider{"m": providers}),

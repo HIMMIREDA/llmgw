@@ -1,4 +1,4 @@
-package usage
+package recorder
 
 import (
 	"bytes"
@@ -10,18 +10,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HIMMIREDA/llmgw/internal/usage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 type memStore struct {
 	mu      sync.Mutex
-	events  []Event
+	events  []usage.Event
 	err     error
 	release chan struct{}
 }
 
-func (m *memStore) Record(ctx context.Context, e Event) error {
+func (m *memStore) Record(ctx context.Context, e usage.Event) error {
 	if m.release != nil {
 		select {
 		case <-m.release:
@@ -38,14 +39,14 @@ func (m *memStore) Record(ctx context.Context, e Event) error {
 	return nil
 }
 
-func (m *memStore) Summary(context.Context, string, time.Time, time.Time) ([]ModelUsage, error) {
+func (m *memStore) Summary(context.Context, string, time.Time, time.Time) ([]usage.ModelUsage, error) {
 	return nil, nil
 }
 
-func (m *memStore) recorded() []Event {
+func (m *memStore) recorded() []usage.Event {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return append([]Event(nil), m.events...)
+	return append([]usage.Event(nil), m.events...)
 }
 
 type syncBuffer struct {
@@ -71,10 +72,10 @@ func testLogger(buf *syncBuffer) *slog.Logger {
 
 func TestRecorder_WritesAllEventsBeforeClose(t *testing.T) {
 	store := &memStore{}
-	r := NewRecorder(store, testLogger(&syncBuffer{}), 100, 2)
+	r := NewAsyncRecorder(store, testLogger(&syncBuffer{}), 100, 2)
 
 	for i := range 50 {
-		r.Record(Event{RequestID: string(rune('a' + i%26))})
+		r.Record(usage.Event{RequestID: string(rune('a' + i%26))})
 	}
 	r.Close()
 
@@ -84,12 +85,12 @@ func TestRecorder_WritesAllEventsBeforeClose(t *testing.T) {
 func TestRecorder_DropsWhenBufferIsFull(t *testing.T) {
 	var logs syncBuffer
 	store := &memStore{release: make(chan struct{})}
-	r := NewRecorder(store, testLogger(&logs), 2, 1)
+	r := NewAsyncRecorder(store, testLogger(&logs), 2, 1)
 
 	done := make(chan struct{})
 	go func() {
 		for range 10 {
-			r.Record(Event{})
+			r.Record(usage.Event{})
 		}
 		close(done)
 	}()
@@ -109,15 +110,15 @@ func TestRecorder_DropsWhenBufferIsFull(t *testing.T) {
 func TestRecorder_KeepsWorkingAfterStoreError(t *testing.T) {
 	var logs syncBuffer
 	store := &memStore{err: errors.New("connection refused")}
-	r := NewRecorder(store, testLogger(&logs), 10, 1)
+	r := NewAsyncRecorder(store, testLogger(&logs), 10, 1)
 
-	r.Record(Event{RequestID: "1"})
+	r.Record(usage.Event{RequestID: "1"})
 	require.Eventually(t, func() bool { return strings.Contains(logs.String(), "connection refused") }, time.Second, 5*time.Millisecond)
 
 	store.mu.Lock()
 	store.err = nil
 	store.mu.Unlock()
-	r.Record(Event{RequestID: "2"})
+	r.Record(usage.Event{RequestID: "2"})
 	r.Close()
 
 	events := store.recorded()
@@ -127,28 +128,28 @@ func TestRecorder_KeepsWorkingAfterStoreError(t *testing.T) {
 
 func TestRecorder_RecordAfterCloseDoesNotPanic(t *testing.T) {
 	store := &memStore{}
-	r := NewRecorder(store, testLogger(&syncBuffer{}), 10, 1)
+	r := NewAsyncRecorder(store, testLogger(&syncBuffer{}), 10, 1)
 	r.Close()
 
-	assert.NotPanics(t, func() { r.Record(Event{}) })
+	assert.NotPanics(t, func() { r.Record(usage.Event{}) })
 	assert.NotPanics(t, r.Close)
 	assert.Empty(t, store.recorded())
 }
 
 func TestRecorder_NilIsSafe(t *testing.T) {
-	var r *Recorder
-	assert.NotPanics(t, func() { r.Record(Event{}) })
+	var r *AsyncRecorder
+	assert.NotPanics(t, func() { r.Record(usage.Event{}) })
 }
 
 func TestRecorder_ConcurrentRecordAndClose(t *testing.T) {
 	store := &memStore{}
-	r := NewRecorder(store, testLogger(&syncBuffer{}), 1000, 4)
+	r := NewAsyncRecorder(store, testLogger(&syncBuffer{}), 1000, 4)
 
 	var wg sync.WaitGroup
 	for range 50 {
 		wg.Go(func() {
 			for range 20 {
-				r.Record(Event{})
+				r.Record(usage.Event{})
 			}
 		})
 	}

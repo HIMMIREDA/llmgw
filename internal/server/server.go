@@ -8,11 +8,14 @@ import (
 	"time"
 
 	"github.com/HIMMIREDA/llmgw/internal/cache"
+	"github.com/HIMMIREDA/llmgw/internal/metric"
 	"github.com/HIMMIREDA/llmgw/internal/middleware"
 	"github.com/HIMMIREDA/llmgw/internal/provider"
 	"github.com/HIMMIREDA/llmgw/internal/ratelimit"
-
 	"github.com/HIMMIREDA/llmgw/internal/usage"
+	"github.com/HIMMIREDA/llmgw/internal/usage/recorder"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 // *Server must implement http.Handler (ServeHTTP).
@@ -27,8 +30,10 @@ type Server struct {
 	cacheTTL       time.Duration
 	rateLimiter    ratelimit.RateLimiter
 	usageStore     usage.Store
-	usageRecorder  *usage.Recorder
+	usageRecorder  recorder.Recorder
 	prices         usage.Prices
+	metricRegistry *prometheus.Registry
+	metrics        *metric.Metrics
 	now            func() time.Time
 }
 
@@ -42,6 +47,7 @@ type Route struct {
 type OptionFunc func(*Server)
 
 func New(options ...OptionFunc) *Server {
+
 	s := &Server{
 		logger: slog.Default(),
 		now:    time.Now,
@@ -52,6 +58,15 @@ func New(options ...OptionFunc) *Server {
 	}
 	for _, o := range options {
 		o(s)
+	}
+
+	if s.metrics == nil || s.metricRegistry == nil {
+		s.metricRegistry = prometheus.NewRegistry()
+		s.metrics = metric.New(s.metricRegistry)
+	}
+
+	if s.usageRecorder == nil {
+		s.usageRecorder = recorder.Nop{}
 	}
 
 	s.configureRouter()
@@ -76,12 +91,15 @@ func (s *Server) routes() []Route {
 		{path: "/healthz", method: http.MethodGet, handler: s.handleGetHealth, public: true},
 		{path: "/v1/chat/completions", method: http.MethodPost, handler: s.handleChat, public: false},
 		{path: "/v1/usage", method: http.MethodGet, handler: s.handleGetUsage, public: false},
+		{path: "/metrics", method: http.MethodGet, handler: promhttp.HandlerFor(s.metricRegistry, promhttp.HandlerOpts{}).ServeHTTP, public: true},
 	}
 }
 
 func (s *Server) configureRouter() {
 	mux := http.NewServeMux()
+	routePaths := make([]string, 0, len(s.routes()))
 	for _, route := range s.routes() {
+		routePaths = append(routePaths, route.path)
 		pattern := fmt.Sprintf("%s %s", route.method, route.path)
 		var handler http.Handler = route.handler
 		if !route.public {
@@ -94,6 +112,7 @@ func (s *Server) configureRouter() {
 	var h http.Handler = mux
 	h = middleware.Logging(s.logger)(h)
 	h = middleware.WithRequestID()(h)
+	h = middleware.MetricRecord(routePaths, s.metrics)(h)
 	s.server.Handler = h
 }
 
@@ -151,7 +170,7 @@ func WithUsageStore(usageStore usage.Store) OptionFunc {
 	}
 }
 
-func WithUsageRecorder(usageRecorder *usage.Recorder) OptionFunc {
+func WithUsageRecorder(usageRecorder recorder.Recorder) OptionFunc {
 	return func(s *Server) {
 		if usageRecorder != nil {
 			s.usageRecorder = usageRecorder
@@ -162,5 +181,12 @@ func WithUsageRecorder(usageRecorder *usage.Recorder) OptionFunc {
 func WithPrices(p usage.Prices) OptionFunc {
 	return func(s *Server) {
 		s.prices = p
+	}
+}
+
+func WithMetrics(reg *prometheus.Registry, m *metric.Metrics) OptionFunc {
+	return func(s *Server) {
+		s.metricRegistry = reg
+		s.metrics = m
 	}
 }
