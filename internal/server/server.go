@@ -65,6 +65,10 @@ func New(options ...OptionFunc) *Server {
 		s.metrics = metric.New(s.metricRegistry)
 	}
 
+	if s.usageRecorder == nil {
+		s.usageRecorder = recorder.Nop{}
+	}
+
 	s.configureRouter()
 
 	return s

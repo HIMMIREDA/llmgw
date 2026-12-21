@@ -7,3 +7,7 @@ import (
 type Recorder interface {
 	Record(event usage.Event) bool
 }
+
+type Nop struct{}
+
+func (Nop) Record(usage.Event) bool { return true }

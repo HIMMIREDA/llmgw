@@ -24,7 +24,7 @@ func NewInstrumentedRateLimiter(
 
 func (rl *InstrumentedRateLimiter) Allow(ctx context.Context, client string) (ok bool, retryAfter time.Duration, err error) {
 	ok, retryAfter, err = rl.next.Allow(ctx, client)
-	if !ok {
+	if !ok && err == nil {
 		rl.metrics.RateLimitedTotal.WithLabelValues(client).Inc()
 	}
 	return ok, retryAfter, err

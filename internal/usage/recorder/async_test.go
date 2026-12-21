@@ -137,7 +137,7 @@ func TestRecorder_RecordAfterCloseDoesNotPanic(t *testing.T) {
 }
 
 func TestRecorder_NilIsSafe(t *testing.T) {
-	var r *Recorder
+	var r *AsyncRecorder
 	assert.NotPanics(t, func() { r.Record(usage.Event{}) })
 }
 
