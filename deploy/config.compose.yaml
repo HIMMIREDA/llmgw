@@ -1,0 +1,37 @@
+# Config for `docker compose up` (deploy/docker-compose.yml): everything on.
+# Service names (redis, postgres) resolve inside the compose network.
+server:
+  host: 0.0.0.0
+  port: 8080
+  readHeaderTimeout: 5
+
+providers:
+  mock:
+    prices:
+      mock-model: { input: 0.15, output: 0.60 }
+# Real providers read their key from the environment (see .env.example):
+#  groq:
+#    type: openai
+#    baseURL: https://api.groq.com/openai/v1
+#    apiKeyEnv: GROQ_API_KEY
+#    timeout: 60s
+#    prices:
+#      llama-3.3-70b-versatile: { input: 0.59, output: 0.79 }
+
+routes:
+  mock-model: [mock]
+#  llama-3.3-70b-versatile: [groq]
+
+clientKeys:
+  - name: compose-dev
+    keyHash: ad563f0eb011bcc37400e7e26e6ab1a42e14b4c6c11ce96975e2f36ccdd2db40  # sha256("sk-llmgw-dev-123")
+    rateLimit:
+      requestsPerMinute: 600
+      burst: 50
+
+cache:
+  redisURL: redis://redis:6379/0
+  ttl: 1h
+
+usage:
+  postgresURL: postgres://llmgw:llmgw@postgres:5432/llmgw?sslmode=disable

@@ -4,7 +4,7 @@ PKG     := ./...
 IMAGE   := llmgw:dev
 
 .DEFAULT_GOAL := help
-.PHONY: help build run test cover lint fmt tidy docker clean
+.PHONY: help build run test cover lint fmt tidy docker up down logs clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-8s %s\n", $$1, $$2}'
@@ -33,6 +33,15 @@ tidy: ## Sync go.mod / go.sum with the imports
 
 docker: ## Build the container image
 	docker build -t $(IMAGE) .
+
+up: ## Start the full stack (gateway, Redis, Postgres, Prometheus, Grafana)
+	docker compose -f deploy/docker-compose.yml up -d --build
+
+down: ## Stop the stack (add -v to the command to also delete its data)
+	docker compose -f deploy/docker-compose.yml down
+
+logs: ## Follow the gateway logs
+	docker compose -f deploy/docker-compose.yml logs -f llmgw
 
 clean: ## Remove build output
 	rm -rf bin coverage.out
