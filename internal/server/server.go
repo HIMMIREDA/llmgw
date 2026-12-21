@@ -93,7 +93,7 @@ func (s *Server) routes() []Route {
 
 func (s *Server) configureRouter() {
 	mux := http.NewServeMux()
-	routePaths := make([]string, len(s.routes()))
+	routePaths := make([]string, 0, len(s.routes()))
 	for _, route := range s.routes() {
 		routePaths = append(routePaths, route.path)
 		pattern := fmt.Sprintf("%s %s", route.method, route.path)

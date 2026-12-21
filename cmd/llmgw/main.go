@@ -36,14 +36,15 @@ func run() error {
 	numOfWorkers := 10
 	bufferSize := 10000
 	usageStore := setupUsageStore(conf, logger)
-	var usageRecorder recorder.Recorder
 	if usageStore != nil {
-		rec := recorder.NewAsyncRecorder(usageStore, logger, bufferSize, numOfWorkers)
-		usageRecorder = rec
 		defer usageStore.Close()
-		defer rec.Close()
 	}
 
+	var usageRecorder *recorder.AsyncRecorder
+	if usageStore != nil {
+		usageRecorder = recorder.NewAsyncRecorder(usageStore, logger, bufferSize, numOfWorkers)
+		defer usageRecorder.Close()
+	}
 	modelProviders, err := buildModelProviders(conf, metrics)
 	if err != nil {
 		return err
@@ -68,10 +69,6 @@ func run() error {
 		limiter = ratelimit.NewInstrumentedRateLimiter(limiter, metrics)
 	}
 
-	if redisCache != nil {
-		redisCache = cache.NewInstrumentedCache(redisCache, metrics)
-	}
-
 	opts := []server.OptionFunc{
 		server.WithAddr(addr),
 		server.WithReadHeaderTimeout(conf.Server.ReadHeaderTimeout),
@@ -89,9 +86,7 @@ func run() error {
 		opts = append(opts, server.WithUsageStore(usageStore))
 	}
 
-	if usageRecorder != nil {
-		opts = append(opts, server.WithUsageRecorder(recorder.NewInstrumentedRecorder(usageRecorder, metrics)))
-	}
+	opts = append(opts, server.WithUsageRecorder(recorder.NewInstrumentedRecorder(usageRecorder, metrics)))
 
 	httpserver := server.New(opts...)
 

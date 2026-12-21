@@ -26,13 +26,13 @@ func MetricRecord(routePaths []string, metrics *metric.Metrics) Middleware {
 			}
 
 			metrics.HttpRequestsInFlight.Inc()
+			defer metrics.HttpRequestsInFlight.Dec()
 
 			next.ServeHTTP(sr, r)
 			if sr.StatusCode == 0 {
 				sr.StatusCode = http.StatusOK
 			}
 
-			defer metrics.HttpRequestsInFlight.Dec()
 			metrics.HttpRequestDurationSeconds.With(
 				prometheus.Labels{
 					"method": method,
