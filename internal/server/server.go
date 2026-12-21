@@ -60,6 +60,11 @@ func New(options ...OptionFunc) *Server {
 		o(s)
 	}
 
+	if s.metrics == nil || s.metricRegistry == nil {
+		s.metricRegistry = prometheus.NewRegistry()
+		s.metrics = metric.New(s.metricRegistry)
+	}
+
 	s.configureRouter()
 
 	return s
@@ -88,7 +93,9 @@ func (s *Server) routes() []Route {
 
 func (s *Server) configureRouter() {
 	mux := http.NewServeMux()
+	routePaths := make([]string, len(s.routes()))
 	for _, route := range s.routes() {
+		routePaths = append(routePaths, route.path)
 		pattern := fmt.Sprintf("%s %s", route.method, route.path)
 		var handler http.Handler = route.handler
 		if !route.public {
@@ -101,7 +108,7 @@ func (s *Server) configureRouter() {
 	var h http.Handler = mux
 	h = middleware.Logging(s.logger)(h)
 	h = middleware.WithRequestID()(h)
-	h = middleware.MetricRecord(s.metrics)(h)
+	h = middleware.MetricRecord(routePaths, s.metrics)(h)
 	s.server.Handler = h
 }
 

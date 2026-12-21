@@ -5,5 +5,5 @@ import (
 )
 
 type Recorder interface {
-	Record(usage.Event) bool
+	Record(event usage.Event) bool
 }

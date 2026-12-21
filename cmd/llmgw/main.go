@@ -27,19 +27,21 @@ func run() error {
 
 	metricsRegistry, metrics := setupMetrics()
 
-	redisCache := setupRedisCache(conf, logger)
-	if redisCache != nil {
-		defer redisCache.Close()
+	var redisCache cache.Cache
+	if rc := setupRedisCache(conf, logger); rc != nil {
+		redisCache = cache.NewInstrumentedCache(rc, metrics)
+		defer rc.Close()
 	}
 
 	numOfWorkers := 10
 	bufferSize := 10000
 	usageStore := setupUsageStore(conf, logger)
-	var usageRecorder *recorder.AsyncRecorder
+	var usageRecorder recorder.Recorder
 	if usageStore != nil {
-		usageRecorder = recorder.NewAsyncRecorder(usageStore, logger, bufferSize, numOfWorkers)
+		rec := recorder.NewAsyncRecorder(usageStore, logger, bufferSize, numOfWorkers)
+		usageRecorder = rec
 		defer usageStore.Close()
-		defer usageRecorder.Close()
+		defer rec.Close()
 	}
 
 	modelProviders, err := buildModelProviders(conf, metrics)
@@ -62,21 +64,32 @@ func run() error {
 
 	addr := fmt.Sprintf("%s:%d", conf.Server.Host, conf.Server.Port)
 
+	if limiter != nil {
+		limiter = ratelimit.NewInstrumentedRateLimiter(limiter, metrics)
+	}
+
+	if redisCache != nil {
+		redisCache = cache.NewInstrumentedCache(redisCache, metrics)
+	}
+
 	opts := []server.OptionFunc{
 		server.WithAddr(addr),
 		server.WithReadHeaderTimeout(conf.Server.ReadHeaderTimeout),
 		server.WithModelProviders(modelProviders),
 		server.WithLogger(logger),
 		server.WithClientKeys(clientKeys),
-		server.WithRateLimiter(ratelimit.NewInstrumentedRateLimiter(limiter, metrics)),
+		server.WithRateLimiter(limiter),
 		server.WithPrices(modelPrices),
 		server.WithMetrics(metricsRegistry, metrics),
 	}
 	if redisCache != nil {
-		opts = append(opts, server.WithCache(cache.NewInstrumentedCache(redisCache, metrics), conf.Cache.TTL))
+		opts = append(opts, server.WithCache(redisCache, conf.Cache.TTL))
 	}
 	if usageStore != nil {
 		opts = append(opts, server.WithUsageStore(usageStore))
+	}
+
+	if usageRecorder != nil {
 		opts = append(opts, server.WithUsageRecorder(recorder.NewInstrumentedRecorder(usageRecorder, metrics)))
 	}
 

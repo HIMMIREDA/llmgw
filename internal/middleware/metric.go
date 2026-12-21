@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -10,7 +11,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-func MetricRecord(metrics *metric.Metrics) Middleware {
+func MetricRecord(routePaths []string, metrics *metric.Metrics) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			sr := &httpx.StatusRecorder{
@@ -20,6 +21,10 @@ func MetricRecord(metrics *metric.Metrics) Middleware {
 			method := r.Method
 			route := r.URL.Path
 
+			if !slices.Contains(routePaths, route) {
+				route = "other"
+			}
+
 			metrics.HttpRequestsInFlight.Inc()
 
 			next.ServeHTTP(sr, r)
@@ -27,7 +32,7 @@ func MetricRecord(metrics *metric.Metrics) Middleware {
 				sr.StatusCode = http.StatusOK
 			}
 
-			metrics.HttpRequestsInFlight.Dec()
+			defer metrics.HttpRequestsInFlight.Dec()
 			metrics.HttpRequestDurationSeconds.With(
 				prometheus.Labels{
 					"method": method,
