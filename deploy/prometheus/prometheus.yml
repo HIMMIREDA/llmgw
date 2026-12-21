@@ -1,0 +1,15 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 15s
+  # llmgw exports native histograms only (no classic buckets)
+  scrape_native_histograms: true
+
+scrape_configs:
+  - job_name: llmgw
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["llmgw:8080"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
