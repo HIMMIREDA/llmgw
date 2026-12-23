@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="llmgw icon">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4F46E5"/><stop offset="1" stop-color="#06B6D4"/></linearGradient></defs>
+<rect width="128" height="128" rx="30" fill="url(#g)"/>
+<g fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round">
+<path d="M20 64H94"/>
+<path d="M58 64C76 64 74 34 94 34"/>
+<path d="M58 64C76 64 74 94 94 94"/>
+</g>
+<g fill="#fff"><rect x="36" y="24" width="14" height="28" rx="7"/><rect x="36" y="76" width="14" height="28" rx="7"/>
+<circle cx="100" cy="34" r="9"/><circle cx="100" cy="64" r="9"/><circle cx="100" cy="94" r="9"/></g>
+</svg>
