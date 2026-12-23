@@ -2,15 +2,20 @@ package main
 
 import (
 	"context"
+	"io"
+	"log/slog"
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/HIMMIREDA/llmgw/internal/api"
 	"github.com/HIMMIREDA/llmgw/internal/config"
 	"github.com/HIMMIREDA/llmgw/internal/metric"
+	"github.com/HIMMIREDA/llmgw/internal/ratelimit"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 )
@@ -83,4 +88,56 @@ func TestBuildModelProviders_WrapsProvidersWithMetrics(t *testing.T) {
 	_, err = got["mock-model"][0].Chat(context.Background(), api.ChatRequest{Model: "mock-model"})
 	require.NoError(t, err)
 	assert.Equal(t, 1.0, testutil.ToFloat64(m.ProviderRequestsTotal.WithLabelValues("mock", "mock-model", "success")))
+}
+
+func discardLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+func TestSetupRedisClient(t *testing.T) {
+	mr := miniredis.RunT(t)
+
+	t.Run("no cache config", func(t *testing.T) {
+		assert.Nil(t, setupRedisClient(config.Config{}, discardLogger()))
+	})
+	t.Run("bad url", func(t *testing.T) {
+		conf := config.Config{Cache: &config.CacheConfig{RedisURL: "http://localhost:6379"}}
+		assert.Nil(t, setupRedisClient(conf, discardLogger()))
+	})
+	t.Run("unreachable", func(t *testing.T) {
+		conf := config.Config{Cache: &config.CacheConfig{RedisURL: "redis://127.0.0.1:1"}}
+		assert.Nil(t, setupRedisClient(conf, discardLogger()))
+	})
+	t.Run("reachable", func(t *testing.T) {
+		conf := config.Config{Cache: &config.CacheConfig{RedisURL: "redis://" + mr.Addr()}}
+		client := setupRedisClient(conf, discardLogger())
+		require.NotNil(t, client)
+		_ = client.Close()
+	})
+}
+
+func TestSetupRateLimiter(t *testing.T) {
+	limited := config.Config{ClientKeys: []config.ClientKey{
+		{Name: "acme", RateLimit: &config.RateLimit{RequestsPerMinute: 60, Burst: 5}},
+	}}
+
+	t.Run("no limits configured", func(t *testing.T) {
+		assert.Nil(t, setupRateLimiter(config.Config{}, nil, discardLogger()))
+	})
+	t.Run("without redis uses memory", func(t *testing.T) {
+		assert.IsType(t, &ratelimit.InMemoryLimiter{}, setupRateLimiter(limited, nil, discardLogger()))
+	})
+	t.Run("with redis uses redis", func(t *testing.T) {
+		mr := miniredis.RunT(t)
+		client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+		t.Cleanup(func() { _ = client.Close() })
+
+		l := setupRateLimiter(limited, client, discardLogger())
+
+		require.IsType(t, &ratelimit.RedisLimiter{}, l)
+		ok, _, err := l.Allow(context.Background(), "acme")
+		require.NoError(t, err)
+		assert.True(t, ok)
+		assert.Equal(t, []string{"llmgw:rl:acme"}, mr.Keys())
+	})
 }

@@ -27,10 +27,19 @@ func run() error {
 
 	metricsRegistry, metrics := setupMetrics()
 
+	redisClient := setupRedisClient(conf, logger)
+	if redisClient != nil {
+		defer redisClient.Close()
+	}
+
 	var redisCache cache.Cache
-	if rc := setupRedisCache(conf, logger); rc != nil {
+	if rc := setupRedisCache(conf, redisClient, logger); rc != nil {
 		redisCache = cache.NewInstrumentedCache(rc, metrics)
-		defer rc.Close()
+	}
+
+	rateLimiter := setupRateLimiter(conf, redisClient, logger)
+	if rateLimiter != nil {
+		rateLimiter = ratelimit.NewInstrumentedRateLimiter(rateLimiter, metrics)
 	}
 
 	numOfWorkers := 10
@@ -55,19 +64,9 @@ func run() error {
 		logger.Warn("no clientKeys configured: every /v1 request will get 401")
 	}
 
-	clientLimits := buildClientLimits(conf)
-	var limiter ratelimit.RateLimiter
-	if len(clientLimits) > 0 {
-		limiter = ratelimit.New(clientLimits)
-	}
-
 	modelPrices := buildPrices(conf)
 
 	addr := fmt.Sprintf("%s:%d", conf.Server.Host, conf.Server.Port)
-
-	if limiter != nil {
-		limiter = ratelimit.NewInstrumentedRateLimiter(limiter, metrics)
-	}
 
 	opts := []server.OptionFunc{
 		server.WithAddr(addr),
@@ -75,12 +74,14 @@ func run() error {
 		server.WithModelProviders(modelProviders),
 		server.WithLogger(logger),
 		server.WithClientKeys(clientKeys),
-		server.WithRateLimiter(limiter),
 		server.WithPrices(modelPrices),
 		server.WithMetrics(metricsRegistry, metrics),
 	}
 	if redisCache != nil {
 		opts = append(opts, server.WithCache(redisCache, conf.Cache.TTL))
+	}
+	if rateLimiter != nil {
+		opts = append(opts, server.WithRateLimiter(rateLimiter))
 	}
 	if usageStore != nil {
 		opts = append(opts, server.WithUsageStore(usageStore))

@@ -12,14 +12,10 @@ type Redis struct {
 	client *redis.Client
 }
 
-func NewRedis(url string) (*Redis, error) {
-	opts, err := redis.ParseURL(url)
-	if err != nil {
-		return nil, err
-	}
+func NewRedis(client *redis.Client) *Redis {
 	return &Redis{
-		client: redis.NewClient(opts),
-	}, nil
+		client: client,
+	}
 }
 
 func (cache *Redis) Ping(ctx context.Context) error {
@@ -44,8 +40,4 @@ func (cache *Redis) Set(ctx context.Context, key string, value []byte, ttl time.
 	cmd := cache.client.Set(ctx, key, value, ttl)
 	_, err := cmd.Result()
 	return err
-}
-
-func (cache *Redis) Close() error {
-	return cache.client.Close()
 }

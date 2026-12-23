@@ -16,7 +16,7 @@ func newRateLimitedServer(calls *int) *Server {
 	return New(
 		WithModelProviders(map[string][]provider.Provider{"m": {okProvider(calls)}}),
 		WithClientKeys(map[string]string{hashKey(testKey): "test-client", hashKey(otherKey): "other-client"}),
-		WithRateLimiter(ratelimit.New(map[string]ratelimit.Limit{"test-client": {PerSecond: 0.1, Burst: 2}})),
+		WithRateLimiter(ratelimit.NewInMemoryLimiter(map[string]ratelimit.Limit{"test-client": {PerSecond: 0.1, Burst: 2}})),
 	)
 }
 

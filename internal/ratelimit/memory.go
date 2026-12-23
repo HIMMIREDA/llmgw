@@ -24,7 +24,7 @@ type InMemoryLimiter struct {
 	now     func() time.Time
 }
 
-func New(limits map[string]Limit) *InMemoryLimiter {
+func NewInMemoryLimiter(limits map[string]Limit) *InMemoryLimiter {
 
 	return &InMemoryLimiter{
 		mu:      sync.Mutex{},
