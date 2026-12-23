@@ -18,7 +18,7 @@ func (c *fakeClock) advance(d time.Duration) { c.t = c.t.Add(d) }
 
 func newTestLimiter(limits map[string]Limit) (*InMemoryLimiter, *fakeClock) {
 	clock := &fakeClock{t: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
-	l := New(limits)
+	l := NewInMemoryLimiter(limits)
 	l.now = clock.now
 	return l, clock
 }
@@ -121,5 +121,5 @@ func TestInMemory_Concurrent(t *testing.T) {
 }
 
 func TestInMemory_ImplementsRateLimiter(t *testing.T) {
-	var _ RateLimiter = New(nil)
+	var _ RateLimiter = NewInMemoryLimiter(nil)
 }

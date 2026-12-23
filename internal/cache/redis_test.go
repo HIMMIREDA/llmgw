@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -13,10 +14,9 @@ import (
 func newTestRedis(t *testing.T) (*Redis, *miniredis.Miniredis) {
 	t.Helper()
 	mr := miniredis.RunT(t)
-	r, err := NewRedis("redis://" + mr.Addr())
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = r.Close() })
-	return r, mr
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	return NewRedis(client), mr
 }
 
 func TestRedis_SetThenGet(t *testing.T) {
@@ -60,9 +60,4 @@ func TestRedis_ServerDownIsAnError(t *testing.T) {
 	require.Error(t, err)
 	assert.False(t, found)
 	require.Error(t, r.Ping(context.Background()))
-}
-
-func TestNewRedis_BadURL(t *testing.T) {
-	_, err := NewRedis("http://localhost:6379")
-	require.Error(t, err)
 }

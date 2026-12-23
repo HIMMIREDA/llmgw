@@ -32,12 +32,12 @@ func run() error {
 		defer redisClient.Close()
 	}
 
-	var redisCache cache.Cache = setupRedisCache(conf, redisClient, logger)
-	if redisCache != nil {
-		redisCache = cache.NewInstrumentedCache(redisCache, metrics)
+	var redisCache cache.Cache
+	if rc := setupRedisCache(conf, redisClient, logger); rc != nil {
+		redisCache = cache.NewInstrumentedCache(rc, metrics)
 	}
 
-	var rateLimiter ratelimit.RateLimiter = setupRateLimiter(conf, redisClient, logger)
+	rateLimiter := setupRateLimiter(conf, redisClient, logger)
 	if rateLimiter != nil {
 		rateLimiter = ratelimit.NewInstrumentedRateLimiter(rateLimiter, metrics)
 	}
