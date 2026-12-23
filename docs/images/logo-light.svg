@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 452 128" role="img" aria-label="llmgw">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4F46E5"/><stop offset="1" stop-color="#06B6D4"/></linearGradient></defs>
+<rect width="128" height="128" rx="30" fill="url(#g)"/>
+<g fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round">
+<path d="M20 64H94"/>
+<path d="M58 64C76 64 74 34 94 34"/>
+<path d="M58 64C76 64 74 94 94 94"/>
+</g>
+<g fill="#fff"><rect x="36" y="24" width="14" height="28" rx="7"/><rect x="36" y="76" width="14" height="28" rx="7"/>
+<circle cx="100" cy="34" r="9"/><circle cx="100" cy="64" r="9"/><circle cx="100" cy="94" r="9"/></g>
+<g transform="translate(160 0)" fill="none" stroke="#0F172A" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+<path d="M6 24V92"/><path d="M34 24V92"/>
+<path d="M62 92V50M62 66C62 54 70 48 79 48S96 54 96 66V92M96 66C96 54 104 48 113 48S130 54 130 66V92"/>
+<circle cx="178" cy="70" r="22"/><path d="M200 48V94C200 108 191 115 178 115C170 115 163 112 159 107"/>
+<path d="M226 48L240 92L255 54L270 92L284 48"/>
+</g>
+</svg>
