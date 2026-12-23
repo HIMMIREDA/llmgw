@@ -16,6 +16,7 @@ import (
 	"github.com/HIMMIREDA/llmgw/internal/usage"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
+	"github.com/redis/go-redis/v9"
 )
 
 func buildModelProviders(conf config.Config, metrics *metric.Metrics) (map[string][]provider.Provider, error) {
@@ -94,24 +95,39 @@ func setupMetrics() (*prometheus.Registry, *metric.Metrics) {
 	return reg, customMetrics
 }
 
-func setupRedisCache(conf config.Config, logger *slog.Logger) *cache.Redis {
+func setupRedisClient(conf config.Config, logger *slog.Logger) (client *redis.Client) {
+	if conf.Cache == nil {
+		logger.Info("no redis configuration found, continuing without redis.")
+		return client
+	}
+
+	opts, err := redis.ParseURL(conf.Cache.RedisURL)
+	if err != nil {
+		logger.Warn("error occurred while parsing redis URL", "error", err.Error())
+		return nil
+	}
+	client = redis.NewClient(opts)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	cmd := client.Ping(ctx)
+	cancel()
+	_, err = cmd.Result()
+	if err != nil {
+		_ = client.Close()
+		client = nil
+		logger.Warn("error occurred while PING redis instance", "error", err.Error())
+	}
+
+	return
+}
+
+func setupRedisCache(conf config.Config, redisClient *redis.Client, logger *slog.Logger) *cache.Redis {
 	var redisCache *cache.Redis
-	if conf.Cache != nil {
-		var err error
-		if redisCache, err = cache.NewRedis(conf.Cache.RedisURL); err != nil {
-			redisCache = nil
-			logger.Warn("error occurred while connecting to redis instance, continuing without a cache : ", "error", err.Error())
-		} else {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			if err = redisCache.Ping(ctx); err != nil {
-				_ = redisCache.Close()
-				redisCache = nil
-				logger.Warn("error occurred while PING redis instance", "error", err.Error())
-			}
-			cancel()
-		}
+	if redisClient != nil {
+		redisCache = cache.NewRedis(redisClient)
+		logger.Info("redis configuration found, continuing with a redis cache.")
 	} else {
-		logger.Info("no redis configuration found, continuing without a cache")
+		logger.Info("no redis configuration found, continuing without a redis cache.")
 	}
 	return redisCache
 }
@@ -133,4 +149,20 @@ func setupUsageStore(conf config.Config, logger *slog.Logger) *usage.Postgres {
 		logger.Info("no usage configuration found, continuing without a usage store")
 	}
 	return usageStore
+}
+
+func setupRateLimiter(conf config.Config, redisClient *redis.Client, logger *slog.Logger) ratelimit.RateLimiter {
+	clientLimits := buildClientLimits(conf)
+	var limiter ratelimit.RateLimiter
+	if len(clientLimits) > 0 {
+		if redisClient != nil {
+			limiter = ratelimit.NewRedisLimiter(redisClient, clientLimits, logger)
+			logger.Info("redis configuration found, continuing with a redis rate limiter.")
+		} else {
+			limiter = ratelimit.NewInMemoryLimiter(clientLimits)
+			logger.Info("no redis configuration found, continuing with a in-memory rate limiter.")
+		}
+	}
+
+	return limiter
 }
