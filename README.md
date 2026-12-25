@@ -282,6 +282,36 @@ The `_seconds` metrics are native histograms. Your Prometheus needs `scrape_nati
 
 </details>
 
+## Performance
+
+At 1,000 requests per second, the gateway answers 95% of requests in about half a millisecond. The mock provider replies instantly, so this is the time llmgw adds, not the speed of a model.
+
+| Scenario | p50 | p95 | p99 |
+|---|---|---|---|
+| Normal request | 0.37 ms | 0.51 ms | 0.72 ms |
+| Streaming, whole stream | 0.40 ms | 0.60 ms | 0.90 ms |
+| Cache hit | 0.49 ms | 0.69 ms | 1.04 ms |
+
+- **Highest rate:** 6,000 requests per second passed all 3 runs, with a p95 under 2 ms. At 8,000, one run in 3 failed because k6 couldn't send on time. The gateway was only using about one core.
+- **A cache hit looks slower** only because the mock is instant: a hit costs a round trip to Redis, but saves the call to a real model, which takes hundreds of milliseconds or more.
+
+<sub>k6, llmgw and Redis on the same 4 vCPU cloud VM (Intel Xeon, 2.1 GHz). 12 seconds per run, middle of 3 runs by p95. No rate limit or usage tracking.</sub>
+
+Run it yourself. You need Docker and Go:
+
+```bash
+CONFIG_PATH=bench/gateway.yaml go run ./cmd/llmgw > /tmp/llmgw.log 2>&1
+```
+
+```bash
+# in a second terminal
+make load_test                # 1,000 requests per second for 30s
+make load_test STREAM=1       # streaming
+make load_test RATE=4000      # find your limit
+```
+
+For cache hits, start a Redis on port 6379 (`docker run --rm -p 6379:6379 redis:7-alpine`) and use `bench/gateway-cache.yaml`. The test fails by itself if 1% of requests fail, if p95 reaches 10 ms, or if k6 can't keep up with the rate.
+
 ## Design decisions
 
 - **Redis failures never block traffic.** Each cache or rate-limit call has a 100 ms budget. If Redis is slow or down, the request goes through and a warning is logged. The cost is that limits aren't enforced during an outage.
@@ -301,6 +331,7 @@ cp config.example.yaml config.yaml
 make run    # start the gateway
 make test   # all tests, with the race detector
 make lint   # golangci-lint
+make bench  # Go benchmarks
 ```
 
 Redis tests run against an in-process server. To include the Postgres tests, set `LLMGW_TEST_POSTGRES_URL`.
@@ -315,6 +346,7 @@ internal/cache       Redis response cache
 internal/ratelimit   token bucket, in memory and in Redis
 internal/usage       prices, cost, Postgres store, async recorder
 internal/metric      Prometheus metrics
+bench                k6 load test and its gateway configs
 deploy               Docker Compose, Prometheus, Grafana
 ```
 
@@ -322,7 +354,7 @@ deploy               Docker Compose, Prometheus, Grafana
 
 **v0.2.0**
 - [x] Streaming responses (SSE)
-- [ ] Load tests with k6 and Go benchmarks
+- [x] Load tests with k6 and Go benchmarks
 - [ ] Function calling and image input examples
 
 **Ideas for later**: circuit breaker, API to manage client keys, OpenTelemetry tracing, embeddings, Gemini provider, Kafka pipeline for usage events.
