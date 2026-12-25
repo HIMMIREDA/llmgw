@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -84,8 +85,9 @@ func hashKey(k string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func newTestServer(routes map[string][]provider.Provider) *Server {
-	return New(WithModelProviders(routes), WithClientKeys(map[string]string{hashKey(testKey): "test-client"}))
+func newTestServer(routes map[string][]provider.Provider, opts ...OptionFunc) *Server {
+	opts = append(opts, WithModelProviders(routes), WithClientKeys(map[string]string{hashKey(testKey): "test-client"}))
+	return New(opts...)
 }
 
 func postChat(t *testing.T, srv *Server, body string) *httptest.ResponseRecorder {
@@ -198,5 +200,20 @@ func TestUpstreamStatus(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.Equal(t, tt.want, upstreamStatus(tt.err))
 		})
+	}
+}
+
+func BenchmarkChatHandler(b *testing.B) {
+	srv := newTestServer(map[string][]provider.Provider{"mock-model": {mock.New("mock")}}, WithLogger(slog.New(slog.DiscardHandler)))
+
+	for b.Loop() {
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"mock-model","messages":[{"role":"user","content":"hello"}]}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+testKey)
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			b.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+		}
 	}
 }
