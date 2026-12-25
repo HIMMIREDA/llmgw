@@ -26,16 +26,7 @@ func New(name string) *Provider {
 }
 
 func (p *Provider) Chat(_ context.Context, req api.ChatRequest) (api.ChatResponse, error) {
-	var input strings.Builder
-	for _, m := range req.Messages {
-		input.WriteString(m.Content.String())
-		input.WriteString("\n")
-	}
-	reply := "mock reply to: " + input.String()
-
-	// Rough estimate: ~4 characters per token.
-	promptTokens := input.Len() / 4
-	completionTokens := len(reply) / 4
+	reply, usage := answer(req)
 
 	return api.ChatResponse{
 		ID:      "mock-1",
@@ -47,12 +38,35 @@ func (p *Provider) Chat(_ context.Context, req api.ChatRequest) (api.ChatRespons
 			Message:      api.Message{Role: api.RoleAssistant, Content: api.Content{Text: reply}},
 			FinishReason: api.FinishStop,
 		}},
-		Usage: api.Usage{
-			PromptTokens:     promptTokens,
-			CompletionTokens: completionTokens,
-			TotalTokens:      promptTokens + completionTokens,
-		},
+		Usage: usage,
 	}, nil
+}
+
+func (p *Provider) ChatStream(_ context.Context, req api.ChatRequest) (provider.Stream, error) {
+	reply, usage := answer(req)
+	return &stream{
+		model: req.Model,
+		words: strings.SplitAfter(reply, " "),
+		usage: usage,
+	}, nil
+}
+
+func answer(req api.ChatRequest) (string, api.Usage) {
+	var input strings.Builder
+	for _, m := range req.Messages {
+		input.WriteString(m.Content.String())
+		input.WriteString("\n")
+	}
+	reply := "mock reply to: " + input.String()
+
+	// Rough estimate: ~4 characters per token.
+	promptTokens := input.Len() / 4
+	completionTokens := len(reply) / 4
+	return reply, api.Usage{
+		PromptTokens:     promptTokens,
+		CompletionTokens: completionTokens,
+		TotalTokens:      promptTokens + completionTokens,
+	}
 }
 
 func (p *Provider) Type() provider.Type {

@@ -43,14 +43,15 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusNotFound, api.ErrTypeInvalidRequest, "model "+chatRequest.Model+" is not configured", "")
 		return
 	}
-	if chatRequest.Stream {
-		httpx.WriteError(w, http.StatusBadRequest, api.ErrTypeInvalidRequest, "stream is not supported yet", "")
-		return
-	}
 	if slices.ContainsFunc(chatRequest.Messages, func(m api.Message) bool {
 		return m.Role == api.RoleFunction //nolint:staticcheck // rejecting the deprecated role on purpose
 	}) {
 		httpx.WriteError(w, http.StatusBadRequest, api.ErrTypeInvalidRequest, "legacy function calling is not supported, use tools", "")
+		return
+	}
+
+	if chatRequest.Stream {
+		s.handleChatStream(w, r, chatRequest, providers)
 		return
 	}
 
@@ -114,19 +115,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 					cancel()
 				}
 			}
-			price, _ := s.prices.Lookup(p.Name(), chatRequest.Model)
-
-			s.usageRecorder.Record(usage.Event{
-				RequestID:        requestID,
-				Client:           clientName,
-				Model:            chatRequest.Model,
-				Provider:         p.Name(),
-				PromptTokens:     resp.Usage.PromptTokens,
-				CompletionTokens: resp.Usage.CompletionTokens,
-				CostUSD:          usage.Cost(price, resp.Usage),
-				Cached:           false,
-				CreatedAt:        time.Time{},
-			})
+			s.recordUsage(r.Context(), p.Name(), chatRequest.Model, resp.Usage)
 			httpx.WriteJSON(w, http.StatusOK, resp)
 			return
 		}
@@ -137,6 +126,19 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	httpx.WriteError(w, upstreamStatus(lastErr), api.ErrTypeUpstream, lastErr.Error(), "")
+}
+
+func (s *Server) recordUsage(ctx context.Context, providerName, model string, u api.Usage) {
+	price, _ := s.prices.Lookup(providerName, model)
+	s.usageRecorder.Record(usage.Event{
+		RequestID:        middleware.RequestID(ctx),
+		Client:           middleware.ClientName(ctx),
+		Model:            model,
+		Provider:         providerName,
+		PromptTokens:     u.PromptTokens,
+		CompletionTokens: u.CompletionTokens,
+		CostUSD:          usage.Cost(price, u),
+	})
 }
 
 // upstreamStatus picks the status the gateway returns when a provider fails.

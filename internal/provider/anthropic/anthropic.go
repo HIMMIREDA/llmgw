@@ -29,6 +29,7 @@ type Provider struct {
 	name       string
 	baseURL    string
 	apiKey     string
+	timeout    time.Duration
 	httpClient *http.Client
 }
 
@@ -42,6 +43,7 @@ func New(name string, baseURL, apiKey string, timeout time.Duration) *Provider {
 		name:       name,
 		baseURL:    strings.TrimSuffix(baseURL, "/"),
 		apiKey:     apiKey,
+		timeout:    timeout,
 		httpClient: &http.Client{Timeout: timeout},
 	}
 }
@@ -51,26 +53,14 @@ func (p *Provider) Type() provider.Type { return ProviderType }
 func (p *Provider) Name() string { return p.name }
 
 func (p *Provider) Chat(ctx context.Context, req api.ChatRequest) (api.ChatResponse, error) {
-	if req.Stream {
-		return api.ChatResponse{}, &provider.Error{Provider: p.Name(), StatusCode: http.StatusBadRequest, Message: "stream is not supported yet"}
-	}
-
 	body, err := toAnthropicRequest(req)
 	if err != nil {
 		return api.ChatResponse{}, &provider.Error{Provider: p.Name(), StatusCode: http.StatusBadRequest, Message: err.Error()}
 	}
-	payload, err := json.Marshal(body)
+	httpReq, err := p.newRequest(ctx, body)
 	if err != nil {
-		return api.ChatResponse{}, fmt.Errorf("anthropic: marshal request: %w", err)
+		return api.ChatResponse{}, err
 	}
-
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/messages", bytes.NewReader(payload))
-	if err != nil {
-		return api.ChatResponse{}, fmt.Errorf("anthropic: build request: %w", err)
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("x-api-key", p.apiKey)
-	httpReq.Header.Set("anthropic-version", APIVersion)
 
 	httpResp, err := p.httpClient.Do(httpReq)
 	if err != nil {
@@ -87,6 +77,21 @@ func (p *Provider) Chat(ctx context.Context, req api.ChatRequest) (api.ChatRespo
 		return api.ChatResponse{}, fmt.Errorf("anthropic: decode response: %w", err)
 	}
 	return toChatResponse(out), nil
+}
+
+func (p *Provider) newRequest(ctx context.Context, body messagesRequest) (*http.Request, error) {
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, fmt.Errorf("anthropic: marshal request: %w", err)
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/messages", bytes.NewReader(payload))
+	if err != nil {
+		return nil, fmt.Errorf("anthropic: build request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("x-api-key", p.apiKey)
+	httpReq.Header.Set("anthropic-version", APIVersion)
+	return httpReq, nil
 }
 
 func decodeError(providerName string, resp *http.Response) error {
@@ -107,6 +112,7 @@ type messagesRequest struct {
 	Tools      []tool           `json:"tools,omitempty"`
 	ToolChoice *toolChoice      `json:"tool_choice,omitempty"`
 	Metadata   *requestMetadata `json:"metadata,omitempty"`
+	Stream     bool             `json:"stream,omitempty"`
 }
 
 type requestMetadata struct {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -27,6 +28,9 @@ type stubProvider struct {
 	resp  api.ChatResponse
 	err   error
 	calls *int
+
+	chunks    []api.ChatChunk
+	streamErr error
 }
 
 func (s stubProvider) Name() string {
@@ -42,6 +46,35 @@ func (s stubProvider) Chat(context.Context, api.ChatRequest) (api.ChatResponse, 
 	}
 	return s.resp, s.err
 }
+
+func (s stubProvider) ChatStream(context.Context, api.ChatRequest) (provider.Stream, error) {
+	if s.calls != nil {
+		*s.calls++
+	}
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &stubStream{chunks: s.chunks, err: s.streamErr}, nil
+}
+
+type stubStream struct {
+	chunks []api.ChatChunk
+	err    error
+}
+
+func (s *stubStream) Next() (api.ChatChunk, error) {
+	if len(s.chunks) == 0 {
+		if s.err != nil {
+			return api.ChatChunk{}, s.err
+		}
+		return api.ChatChunk{}, io.EOF
+	}
+	chunk := s.chunks[0]
+	s.chunks = s.chunks[1:]
+	return chunk, nil
+}
+
+func (s *stubStream) Close() error { return nil }
 
 // testKey is what clients send; the server only knows its sha256 hash.
 const testKey = "sk-test-key"
@@ -94,8 +127,8 @@ func TestChat_BadRequests(t *testing.T) {
 		{"invalid JSON", `{"model":`, http.StatusBadRequest, "invalid JSON"},
 		{"missing model", `{"messages":[{"role":"user","content":"hi"}]}`, http.StatusBadRequest, "model is required"},
 		{"unknown model", `{"model":"nope","messages":[{"role":"user","content":"hi"}]}`, http.StatusNotFound, "not configured"},
-		{"stream", `{"model":"mock-model","stream":true,"messages":[{"role":"user","content":"hi"}]}`, http.StatusBadRequest, "stream"},
 		{"legacy function role", `{"model":"mock-model","messages":[{"role":"function","name":"f","content":"x"}]}`, http.StatusBadRequest, "use tools"},
+		{"legacy function role with stream", `{"model":"mock-model","stream":true,"messages":[{"role":"function","name":"f","content":"x"}]}`, http.StatusBadRequest, "use tools"},
 		{"body too large", `{"model":"mock-model","messages":[{"role":"user","content":"` + strings.Repeat("a", maxRequestBytes) + `"}]}`, http.StatusRequestEntityTooLarge, "too large"},
 	}
 	for _, tt := range tests {
