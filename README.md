@@ -79,6 +79,19 @@ response = client.chat.completions.create(
 print(response.choices[0].message.content)
 ```
 
+Streaming works the same way:
+
+```python
+stream = client.chat.completions.create(
+    model="mock-model",
+    messages=[{"role": "user", "content": "Hello!"}],
+    stream=True,
+)
+for chunk in stream:
+    if chunk.choices:
+        print(chunk.choices[0].delta.content or "", end="", flush=True)
+```
+
 ## Architecture
 
 ```mermaid
@@ -133,7 +146,37 @@ sequenceDiagram
 
 **When does it fall back?** On network errors, timeouts, and 401, 402, 403, 408, 429 or 5xx from the provider. Any other 4xx means the request itself is wrong, so it goes straight back to the client.
 
-**With `"stream": true`**, chunks go out as they arrive and the cache is skipped. The gateway can fall back until the first chunk is sent. If the provider breaks after that, the client gets an `error` event and no `[DONE]`.
+### Streaming
+
+With `"stream": true`, chunks go out as they arrive and the cache is skipped. Every provider's stream becomes the same OpenAI chunks, Anthropic's included.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Client
+    participant G as llmgw
+    participant A as Provider A
+    participant B as Provider B
+    participant P as Postgres
+
+    C->>G: POST /v1/chat/completions, stream: true
+    G->>A: Open a stream
+    A--xG: Fails before the first chunk
+    Note over G: Nothing sent yet, so it can fall back
+    G->>B: Open a stream
+    B-->>G: First chunk
+    G-->>C: 200 text/event-stream, first chunk
+    loop until the answer is complete
+        B-->>G: Chunk
+        G-->>C: Chunk, sent right away
+    end
+    B-->>G: Token counts
+    G-->>C: data: [DONE]
+    G--)P: Usage event (background)
+```
+
+- **The provider breaks after the first chunk:** the client already has part of the answer, so there is no fallback. It gets an `error` event and no `[DONE]`.
+- **The client leaves:** the provider call is cancelled, and the tokens received so far are recorded as an estimate.
 
 ## Configuration
 
@@ -211,11 +254,11 @@ Send `Cache-Control: no-cache` to skip the cache for one request.
 
 ## Observability
 
-`make up` provisions this dashboard. It covers traffic, latency, providers, cache, tokens and spend.
+`make up` provisions this dashboard. It covers traffic, latency, time to first token, providers, cache, tokens and spend.
 
 ![Grafana dashboard for llmgw](docs/images/grafana.png)
 
-<sub>Load generated against simulated providers, one of them failing 6% of its calls.</sub>
+<sub>Load generated against simulated providers, one of them failing 6% of its calls. Half of the requests are streams.</sub>
 
 <details>
 <summary><b>All metrics</b></summary>
