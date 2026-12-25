@@ -21,6 +21,7 @@ type RedisLimiter struct {
 	limits      map[string]Limit
 	logger      *slog.Logger
 	now         func() time.Time
+	timeout     time.Duration
 }
 
 func NewRedisLimiter(client *redis.Client, limits map[string]Limit, logger *slog.Logger) *RedisLimiter {
@@ -29,6 +30,7 @@ func NewRedisLimiter(client *redis.Client, limits map[string]Limit, logger *slog
 		limits:      limits,
 		logger:      logger,
 		now:         time.Now,
+		timeout:     100 * time.Millisecond,
 	}
 }
 
@@ -42,8 +44,8 @@ func (rl *RedisLimiter) Allow(ctx context.Context, client string) (bool, time.Du
 	now := float64(rl.now().UnixNano()) / 1e9
 	bucketExpiresInSeconds := math.Ceil(clientLimits.Burst/clientLimits.PerSecond) + 10
 	args := []any{clientLimits.Burst, clientLimits.PerSecond, now, bucketExpiresInSeconds}
-	ctx100, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
-	result, err := script.Run(ctx100, rl.redisClient, keys, args...).StringSlice()
+	callCtx, cancel := context.WithTimeout(ctx, rl.timeout)
+	result, err := script.Run(callCtx, rl.redisClient, keys, args...).StringSlice()
 	cancel()
 	if err != nil {
 		return true, 0, err

@@ -147,6 +147,23 @@ data: {"type":"message_stop"}
 	}, chunks)
 }
 
+func TestChatStream_NoUsage(t *testing.T) {
+	chunks, err := readStream(t, `data: {"type":"message_start","message":{"id":"msg_1","model":"claude-test","usage":{"input_tokens":null,"output_tokens":null}}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}
+
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":null}
+
+data: {"type":"message_stop"}
+
+`)
+	require.NoError(t, err)
+	assertChunks(t, []string{
+		`{"choices":[{"index":0,"delta":{"role":"assistant","content":"Hello"},"finish_reason":null}],"usage":null}`,
+		`{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":null}`,
+	}, chunks)
+}
+
 func TestChatStream_Broken(t *testing.T) {
 	tests := []struct {
 		name    string

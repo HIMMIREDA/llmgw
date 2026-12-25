@@ -21,6 +21,7 @@ func newRedisTestLimiter(t *testing.T, mr *miniredis.Miniredis, limits map[strin
 	t.Cleanup(func() { _ = client.Close() })
 	l := NewRedisLimiter(client, limits, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	l.now = clock.now
+	l.timeout = 30 * time.Second
 	return l
 }
 
@@ -132,18 +133,21 @@ func TestRedis_ConcurrentCallsSpendExactlyBurst(t *testing.T) {
 	mr := miniredis.RunT(t)
 	l := newRedisTestLimiter(t, mr, map[string]Limit{"alice": {PerSecond: 0.001, Burst: 50}}, newClock())
 
-	var allowed atomic.Int64
+	var allowed, failed atomic.Int64
 	var wg sync.WaitGroup
 	for range 200 {
 		wg.Go(func() {
 			ok, _, err := l.Allow(context.Background(), "alice")
-			if err == nil && ok {
+			if err != nil {
+				failed.Add(1)
+			} else if ok {
 				allowed.Add(1)
 			}
 		})
 	}
 	wg.Wait()
 
+	assert.Zero(t, failed.Load())
 	assert.Equal(t, int64(50), allowed.Load())
 }
 

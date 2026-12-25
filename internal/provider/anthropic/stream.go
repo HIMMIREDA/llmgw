@@ -141,6 +141,10 @@ func (s *stream) Next() (api.ChatChunk, error) {
 
 		case "message_stop":
 			s.finished = true
+			// Some compatible servers don't report usage: 0 would hide that from the gateway.
+			if s.usage.TotalTokens == 0 {
+				return api.ChatChunk{}, io.EOF
+			}
 			chunk := s.chunk(api.Delta{}, nil)
 			chunk.Choices = []api.ChunkChoice{}
 			chunk.Usage = &s.usage
