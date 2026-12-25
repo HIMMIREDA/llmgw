@@ -14,6 +14,12 @@ type Provider interface {
 	Name() string
 	Type() Type
 	Chat(ctx context.Context, req api.ChatRequest) (api.ChatResponse, error)
+	ChatStream(ctx context.Context, req api.ChatRequest) (Stream, error)
+}
+
+type Stream interface {
+	Next() (api.ChatChunk, error)
+	Close() error
 }
 
 type Error struct {

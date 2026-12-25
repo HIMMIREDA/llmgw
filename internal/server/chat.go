@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"strconv"
@@ -44,7 +46,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if chatRequest.Stream {
-		httpx.WriteError(w, http.StatusBadRequest, api.ErrTypeInvalidRequest, "stream is not supported yet", "")
+		s.handleChatStream(w, r, chatRequest, providers)
 		return
 	}
 	if slices.ContainsFunc(chatRequest.Messages, func(m api.Message) bool {
@@ -155,5 +157,51 @@ func upstreamStatus(err error) int {
 		return perr.StatusCode
 	default:
 		return http.StatusBadGateway
+	}
+}
+
+func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request, chatRequest api.ChatRequest, providers []provider.Provider) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	p := providers[0]
+
+	stream, err := p.ChatStream(r.Context(), chatRequest)
+
+	if stream != nil {
+		defer stream.Close()
+	}
+	if err != nil {
+		httpx.WriteError(w, http.StatusInternalServerError, api.ErrTypeServer, "internal server error occurred while opening stream", "")
+		return
+	}
+
+	rc := http.NewResponseController(w)
+	for {
+		time.Sleep(20 * time.Second)
+		resp, err := stream.Next()
+		if errors.Is(err, io.EOF) {
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(fmt.Sprint("data: [DONE]\n")))
+			break
+		}
+		body, err := json.Marshal(resp)
+		status := http.StatusOK
+		if err != nil {
+			status = http.StatusInternalServerError
+			body = []byte(`{"error":{"message":"failed to encode response","type":"` + api.ErrTypeServer + `"}}`)
+			w.WriteHeader(status)
+			w.Write(body)
+			return
+		}
+		w.WriteHeader(status)
+		w.Write([]byte(fmt.Sprintf("data: %s\n", string(body))))
+		err = rc.Flush()
+		if err != nil {
+			status = http.StatusInternalServerError
+			body = []byte(`{"error":{"message":"failed to encode response","type":"` + api.ErrTypeServer + `"}}`)
+			w.WriteHeader(status)
+			w.Write(body)
+			return
+		}
 	}
 }

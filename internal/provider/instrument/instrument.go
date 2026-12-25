@@ -53,3 +53,7 @@ func (p *InstrumentedProvider) Chat(ctx context.Context, req api.ChatRequest) (a
 	}).Inc()
 	return resp, err
 }
+
+func (p *InstrumentedProvider) ChatStream(ctx context.Context, req api.ChatRequest) (provider.Stream, error) {
+	return p.next.ChatStream(ctx, req)
+}

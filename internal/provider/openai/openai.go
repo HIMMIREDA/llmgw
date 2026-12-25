@@ -92,3 +92,11 @@ func (p *Provider) Type() provider.Type {
 func (p *Provider) Name() string {
 	return p.name
 }
+
+func (p *Provider) ChatStream(ctx context.Context, req api.ChatRequest) (provider.Stream, error) {
+	return nil, provider.Error{
+		Provider:   p.Name(),
+		StatusCode: 400,
+		Message:    "stream is not supported yet.",
+	}
+}

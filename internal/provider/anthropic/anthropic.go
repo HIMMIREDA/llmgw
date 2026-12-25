@@ -381,3 +381,11 @@ func toFinishReason(stopReason string) api.FinishReason {
 		return api.FinishStop
 	}
 }
+
+func (p *Provider) ChatStream(ctx context.Context, req api.ChatRequest) (provider.Stream, error) {
+	return nil, provider.Error{
+		Provider:   p.Name(),
+		StatusCode: 400,
+		Message:    "stream is not supported yet.",
+	}
+}
