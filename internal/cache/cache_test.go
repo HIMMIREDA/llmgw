@@ -55,3 +55,14 @@ func TestKey(t *testing.T) {
 		})
 	}
 }
+
+func BenchmarkKey(b *testing.B) {
+	chatRequest := api.ChatRequest{
+		Model:    "m",
+		Messages: []api.Message{{Role: api.RoleUser, Content: api.Content{Text: "hi"}}},
+	}
+
+	for b.Loop() {
+		_, _ = Key("alice", chatRequest)
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HIMMIREDA/llmgw/internal/ratelimit"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -106,4 +107,18 @@ func TestRateLimit_NilLimiterAllowsEverything(t *testing.T) {
 
 	assert.True(t, called)
 	assert.Equal(t, http.StatusOK, rec.Code)
+}
+
+func BenchmarkRateLimit_Allow(b *testing.B) {
+	limits := make(map[string]ratelimit.Limit)
+	client := "alice"
+	limits[client] = ratelimit.Limit{
+		PerSecond: 1_000_000,
+		Burst:     1_000_000,
+	}
+	rateLimiter := ratelimit.NewInMemoryLimiter(limits)
+
+	for b.Loop() {
+		_, _, _ = rateLimiter.Allow(context.Background(), client)
+	}
 }

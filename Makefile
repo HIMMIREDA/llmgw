@@ -18,6 +18,9 @@ run: ## Run locally (uses ./config.yaml or the CONFIG_PATH env var)
 test: ## Run all tests with the race detector
 	go test -race -count=1 $(PKG)
 
+bench: ## Run bench tests
+	go test -run='^$$' -bench='.' -benchmem $(PKG)
+
 cover: ## Run tests and open an HTML coverage report
 	go test -race -coverprofile=coverage.out $(PKG)
 	go tool cover -html=coverage.out
