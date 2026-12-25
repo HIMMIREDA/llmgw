@@ -4,7 +4,7 @@ PKG     := ./...
 IMAGE   := llmgw:dev
 
 .DEFAULT_GOAL := help
-.PHONY: help build run test cover lint fmt tidy docker up down logs clean
+.PHONY: help build run test cover lint fmt tidy docker up down logs clean bench
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-8s %s\n", $$1, $$2}'

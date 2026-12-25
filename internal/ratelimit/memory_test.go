@@ -123,3 +123,32 @@ func TestInMemory_Concurrent(t *testing.T) {
 func TestInMemory_ImplementsRateLimiter(t *testing.T) {
 	var _ RateLimiter = NewInMemoryLimiter(nil)
 }
+
+func BenchmarkInMemoryLimiter_Allow(b *testing.B) {
+	limits := make(map[string]Limit)
+	client := "alice"
+	limits[client] = Limit{
+		PerSecond: 1e12,
+		Burst:     1e12,
+	}
+	rateLimiter := NewInMemoryLimiter(limits)
+
+	for b.Loop() {
+		_, _, _ = rateLimiter.Allow(context.Background(), client)
+	}
+}
+
+func BenchmarkInMemoryLimiterParallel_Allow(b *testing.B) {
+	limits := make(map[string]Limit)
+	client := "alice"
+	limits[client] = Limit{
+		PerSecond: 1e12,
+		Burst:     1e12,
+	}
+	rateLimiter := NewInMemoryLimiter(limits)
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			_, _, _ = rateLimiter.Allow(context.Background(), client)
+		}
+	})
+}
