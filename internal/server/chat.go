@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"net/http"
 	"slices"
 	"strconv"
@@ -45,14 +43,15 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusNotFound, api.ErrTypeInvalidRequest, "model "+chatRequest.Model+" is not configured", "")
 		return
 	}
-	if chatRequest.Stream {
-		s.handleChatStream(w, r, chatRequest, providers)
-		return
-	}
 	if slices.ContainsFunc(chatRequest.Messages, func(m api.Message) bool {
 		return m.Role == api.RoleFunction //nolint:staticcheck // rejecting the deprecated role on purpose
 	}) {
 		httpx.WriteError(w, http.StatusBadRequest, api.ErrTypeInvalidRequest, "legacy function calling is not supported, use tools", "")
+		return
+	}
+
+	if chatRequest.Stream {
+		s.handleChatStream(w, r, chatRequest, providers)
 		return
 	}
 
@@ -116,19 +115,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 					cancel()
 				}
 			}
-			price, _ := s.prices.Lookup(p.Name(), chatRequest.Model)
-
-			s.usageRecorder.Record(usage.Event{
-				RequestID:        requestID,
-				Client:           clientName,
-				Model:            chatRequest.Model,
-				Provider:         p.Name(),
-				PromptTokens:     resp.Usage.PromptTokens,
-				CompletionTokens: resp.Usage.CompletionTokens,
-				CostUSD:          usage.Cost(price, resp.Usage),
-				Cached:           false,
-				CreatedAt:        time.Time{},
-			})
+			s.recordUsage(r.Context(), p.Name(), chatRequest.Model, resp.Usage)
 			httpx.WriteJSON(w, http.StatusOK, resp)
 			return
 		}
@@ -139,6 +126,19 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	httpx.WriteError(w, upstreamStatus(lastErr), api.ErrTypeUpstream, lastErr.Error(), "")
+}
+
+func (s *Server) recordUsage(ctx context.Context, providerName, model string, u api.Usage) {
+	price, _ := s.prices.Lookup(providerName, model)
+	s.usageRecorder.Record(usage.Event{
+		RequestID:        middleware.RequestID(ctx),
+		Client:           middleware.ClientName(ctx),
+		Model:            model,
+		Provider:         providerName,
+		PromptTokens:     u.PromptTokens,
+		CompletionTokens: u.CompletionTokens,
+		CostUSD:          usage.Cost(price, u),
+	})
 }
 
 // upstreamStatus picks the status the gateway returns when a provider fails.
@@ -157,51 +157,5 @@ func upstreamStatus(err error) int {
 		return perr.StatusCode
 	default:
 		return http.StatusBadGateway
-	}
-}
-
-func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request, chatRequest api.ChatRequest, providers []provider.Provider) {
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	p := providers[0]
-
-	stream, err := p.ChatStream(r.Context(), chatRequest)
-
-	if stream != nil {
-		defer stream.Close()
-	}
-	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, api.ErrTypeServer, "internal server error occurred while opening stream", "")
-		return
-	}
-
-	rc := http.NewResponseController(w)
-	for {
-		time.Sleep(20 * time.Second)
-		resp, err := stream.Next()
-		if errors.Is(err, io.EOF) {
-			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(fmt.Sprint("data: [DONE]\n")))
-			break
-		}
-		body, err := json.Marshal(resp)
-		status := http.StatusOK
-		if err != nil {
-			status = http.StatusInternalServerError
-			body = []byte(`{"error":{"message":"failed to encode response","type":"` + api.ErrTypeServer + `"}}`)
-			w.WriteHeader(status)
-			w.Write(body)
-			return
-		}
-		w.WriteHeader(status)
-		w.Write([]byte(fmt.Sprintf("data: %s\n", string(body))))
-		err = rc.Flush()
-		if err != nil {
-			status = http.StatusInternalServerError
-			body = []byte(`{"error":{"message":"failed to encode response","type":"` + api.ErrTypeServer + `"}}`)
-			w.WriteHeader(status)
-			w.Write(body)
-			return
-		}
 	}
 }

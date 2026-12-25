@@ -22,7 +22,7 @@ Your apps talk to llmgw with the OpenAI API they already use. llmgw picks the pr
 
 ## Features
 
-- **OpenAI-compatible API**: `POST /v1/chat/completions`, including tools and image inputs. Streaming is [next](#roadmap).
+- **OpenAI-compatible API**: `POST /v1/chat/completions`, including streaming, tools and image inputs.
 - **Providers**: Anthropic (requests and responses are translated), and anything that speaks the OpenAI API, such as OpenAI, Groq, OpenRouter or LM Studio.
 - **Fallback**: each model has an ordered list of providers. Timeouts, 429s and 5xx move on to the next one.
 - **Response cache** in Redis, isolated per client.
@@ -133,6 +133,8 @@ sequenceDiagram
 
 **When does it fall back?** On network errors, timeouts, and 401, 402, 403, 408, 429 or 5xx from the provider. Any other 4xx means the request itself is wrong, so it goes straight back to the client.
 
+**With `"stream": true`**, chunks go out as they arrive and the cache is skipped. The gateway can fall back until the first chunk is sent. If the provider breaks after that, the client gets an `error` event and no `[DONE]`.
+
 ## Configuration
 
 llmgw reads `config.yaml`, or the file named in `CONFIG_PATH`. Unknown fields and invalid values stop it at startup with a clear message.
@@ -178,6 +180,7 @@ usage: # optional
 ```
 
 - **`providers.<name>.type`** is `openai`, `anthropic` or `mock`. It defaults to the provider's name.
+- **`timeout`** covers the whole answer. For a stream, it limits the wait for the first byte, then each silence, so a long answer is never cut.
 - **`prices`** are required for every model a provider is routed to. Check your provider's current prices (the ones above are examples), and use `0` for free or local models.
 - **`keyHash`** is the sha256 of a client key. Create a key and its hash with:
 
@@ -224,6 +227,7 @@ Send `Cache-Control: no-cache` to skip the cache for one request.
 | `llmgw_http_requests_in_flight` | |
 | `llmgw_provider_requests_total` | `provider`, `model`, `outcome` |
 | `llmgw_provider_request_duration_seconds` | `provider`, `model` |
+| `llmgw_provider_time_to_first_token_seconds` (streaming only) | `provider`, `model` |
 | `llmgw_fallbacks_total` | `model` |
 | `llmgw_cache_requests_total` | `result` |
 | `llmgw_rate_limited_total` | `client` |
@@ -231,7 +235,7 @@ Send `Cache-Control: no-cache` to skip the cache for one request.
 | `llmgw_cost_usd_total` | `provider`, `model` |
 | `llmgw_usage_events_dropped_total` | |
 
-The two duration metrics are native histograms. Your Prometheus needs `scrape_native_histograms: true` (3.8 or later).
+The `_seconds` metrics are native histograms. Your Prometheus needs `scrape_native_histograms: true` (3.8 or later).
 
 </details>
 
@@ -240,6 +244,7 @@ The two duration metrics are native histograms. Your Prometheus needs `scrape_na
 - **Redis failures never block traffic.** Each cache or rate-limit call has a 100 ms budget. If Redis is slow or down, the request goes through and a warning is logged. The cost is that limits aren't enforced during an outage.
 - **Rate limiting is one Lua script.** Refilling the bucket and taking a token happen atomically, so two replicas can't spend the same token. The time comes from the gateway, which keeps tests deterministic. The script never moves a bucket's clock backwards, so a replica running behind can't create tokens.
 - **Usage tracking never slows a response.** Events go into a bounded queue and background workers write them to Postgres. If the queue fills up, events are dropped and counted in `llmgw_usage_events_dropped_total`.
+- **Streams are billed too.** The gateway always asks the provider for the token counts, and only shows them to clients that set `include_usage`. If a stream stops before the counts arrive, for example because the client left, the gateway records an estimate (about 4 characters per token) and logs a warning.
 - **Clients never share cached responses.** The client name is part of the cache key.
 - **Metrics are decorators.** Providers, cache, limiter and recorder are wrapped behind their interfaces. Only the fallback counter lives in the request handler.
 - **Metric labels are bounded.** Unknown paths are grouped under `route="other"`, so a scanner can't create endless time series.
@@ -273,7 +278,7 @@ deploy               Docker Compose, Prometheus, Grafana
 ## Roadmap
 
 **v0.2.0**
-- [ ] Streaming responses (SSE)
+- [x] Streaming responses (SSE)
 - [ ] Load tests with k6 and Go benchmarks
 - [ ] Function calling and image input examples
 

@@ -11,6 +11,7 @@ type Metrics struct {
 	HttpRequestsInFlight           prometheus.Gauge
 	ProviderRequestsTotal          *prometheus.CounterVec
 	ProviderRequestDurationSeconds *prometheus.HistogramVec
+	ProviderTimeToFirstToken       *prometheus.HistogramVec
 	FallbacksTotal                 *prometheus.CounterVec
 	CacheRequestsTotal             *prometheus.CounterVec
 	RateLimitedTotal               *prometheus.CounterVec
@@ -58,6 +59,15 @@ func New(reg prometheus.Registerer) *Metrics {
 				Namespace:                   "llmgw",
 				Name:                        "provider_request_duration_seconds",
 				Help:                        "Time an upstream provider took to answer.",
+				NativeHistogramBucketFactor: 1.1,
+			},
+			[]string{"provider", "model"},
+		),
+		ProviderTimeToFirstToken: promauto.With(reg).NewHistogramVec(
+			prometheus.HistogramOpts{
+				Namespace:                   "llmgw",
+				Name:                        "provider_time_to_first_token_seconds",
+				Help:                        "Time from a streaming call to the first text or tool call received.",
 				NativeHistogramBucketFactor: 1.1,
 			},
 			[]string{"provider", "model"},

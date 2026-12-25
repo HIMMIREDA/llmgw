@@ -97,6 +97,12 @@ func (c cancelingProvider) Chat(context.Context, api.ChatRequest) (api.ChatRespo
 	return api.ChatResponse{}, perr(503)
 }
 
+func (c cancelingProvider) ChatStream(context.Context, api.ChatRequest) (provider.Stream, error) {
+	*c.calls++
+	c.cancel()
+	return nil, perr(503)
+}
+
 func TestIsRetryable(t *testing.T) {
 	tests := []struct {
 		name string

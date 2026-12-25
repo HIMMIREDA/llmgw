@@ -2,6 +2,7 @@ package instrument
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/HIMMIREDA/llmgw/internal/api"
@@ -37,23 +38,29 @@ func (p *InstrumentedProvider) Chat(ctx context.Context, req api.ChatRequest) (a
 	start := time.Now()
 
 	resp, err := p.next.Chat(ctx, req)
-	outcome := "success"
-	if err != nil {
-		outcome = "error"
-	}
-
-	p.metrics.ProviderRequestDurationSeconds.With(prometheus.Labels{
-		"provider": p.Name(),
-		"model":    req.Model,
-	}).Observe(time.Since(start).Seconds())
-	p.metrics.ProviderRequestsTotal.With(prometheus.Labels{
-		"provider": p.Name(),
-		"model":    req.Model,
-		"outcome":  outcome,
-	}).Inc()
+	p.record(req.Model, start, err)
 	return resp, err
 }
 
-func (p *InstrumentedProvider) ChatStream(ctx context.Context, req api.ChatRequest) (provider.Stream, error) {
-	return p.next.ChatStream(ctx, req)
+func (p *InstrumentedProvider) record(model string, start time.Time, err error) {
+	p.metrics.ProviderRequestDurationSeconds.With(prometheus.Labels{
+		"provider": p.Name(),
+		"model":    model,
+	}).Observe(time.Since(start).Seconds())
+	p.metrics.ProviderRequestsTotal.With(prometheus.Labels{
+		"provider": p.Name(),
+		"model":    model,
+		"outcome":  outcome(err),
+	}).Inc()
+}
+
+func outcome(err error) string {
+	switch {
+	case err == nil:
+		return "success"
+	case errors.Is(err, context.Canceled): // the client left, the provider did nothing wrong
+		return "canceled"
+	default:
+		return "error"
+	}
 }

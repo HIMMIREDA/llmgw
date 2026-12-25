@@ -17,7 +17,10 @@ type Provider interface {
 	ChatStream(ctx context.Context, req api.ChatRequest) (Stream, error)
 }
 
+// Stream gives the answer piece by piece.
 type Stream interface {
+	// Next returns io.EOF when the answer is complete. Any other error means that
+	// it was cut. If the provider reports usage, one of the last chunks has it.
 	Next() (api.ChatChunk, error)
 	Close() error
 }

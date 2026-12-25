@@ -21,6 +21,7 @@ type Provider struct {
 	name       string
 	baseURL    string
 	apiKey     string
+	timeout    time.Duration
 	httpClient *http.Client
 }
 
@@ -41,21 +42,16 @@ func New(name string, baseURL string, apiKey string, timeout time.Duration) *Pro
 		name:       name,
 		baseURL:    baseURL,
 		apiKey:     apiKey,
+		timeout:    timeout,
 		httpClient: httpClient,
 	}
 }
 
 func (p *Provider) Chat(ctx context.Context, req api.ChatRequest) (api.ChatResponse, error) {
-	reqBody, err := json.Marshal(req)
+	httpReq, err := p.newRequest(ctx, req)
 	if err != nil {
 		return api.ChatResponse{}, err
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/chat/completions", bytes.NewReader(reqBody))
-	if err != nil {
-		return api.ChatResponse{}, fmt.Errorf("openai: %w", err)
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Authorization", "Bearer "+p.apiKey)
 
 	httpResp, err := p.httpClient.Do(httpReq)
 	if err != nil {
@@ -64,17 +60,7 @@ func (p *Provider) Chat(ctx context.Context, req api.ChatRequest) (api.ChatRespo
 	defer httpResp.Body.Close() //nolint:errcheck
 
 	if httpResp.StatusCode < 200 || httpResp.StatusCode >= 300 {
-		var e Error
-		_ = json.NewDecoder(io.LimitReader(httpResp.Body, 1<<20)).Decode(&e)
-		errorMsg := e.Error.Message
-		if errorMsg == "" {
-			errorMsg = httpResp.Status
-		}
-		return api.ChatResponse{}, &provider.Error{
-			Provider:   p.Name(),
-			StatusCode: httpResp.StatusCode,
-			Message:    errorMsg,
-		}
+		return api.ChatResponse{}, p.decodeError(httpResp)
 	}
 
 	var resp api.ChatResponse
@@ -85,18 +71,38 @@ func (p *Provider) Chat(ctx context.Context, req api.ChatRequest) (api.ChatRespo
 	return resp, nil
 }
 
+func (p *Provider) newRequest(ctx context.Context, req api.ChatRequest) (*http.Request, error) {
+	reqBody, err := json.Marshal(req)
+	if err != nil {
+		return nil, fmt.Errorf("openai: %w", err)
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/chat/completions", bytes.NewReader(reqBody))
+	if err != nil {
+		return nil, fmt.Errorf("openai: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Authorization", "Bearer "+p.apiKey)
+	return httpReq, nil
+}
+
+func (p *Provider) decodeError(resp *http.Response) error {
+	var e Error
+	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&e)
+	errorMsg := e.Error.Message
+	if errorMsg == "" {
+		errorMsg = resp.Status
+	}
+	return &provider.Error{
+		Provider:   p.Name(),
+		StatusCode: resp.StatusCode,
+		Message:    errorMsg,
+	}
+}
+
 func (p *Provider) Type() provider.Type {
 	return ProviderType
 }
 
 func (p *Provider) Name() string {
 	return p.name
-}
-
-func (p *Provider) ChatStream(ctx context.Context, req api.ChatRequest) (provider.Stream, error) {
-	return nil, provider.Error{
-		Provider:   p.Name(),
-		StatusCode: 400,
-		Message:    "stream is not supported yet.",
-	}
 }

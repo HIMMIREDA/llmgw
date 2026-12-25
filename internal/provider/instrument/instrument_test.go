@@ -18,12 +18,18 @@ import (
 type stubProvider struct {
 	resp api.ChatResponse
 	err  error
+
+	stream    provider.Stream
+	streamErr error
 }
 
 func (stubProvider) Name() string        { return "openai" }
 func (stubProvider) Type() provider.Type { return "openai" }
 func (s stubProvider) Chat(context.Context, api.ChatRequest) (api.ChatResponse, error) {
 	return s.resp, s.err
+}
+func (s stubProvider) ChatStream(context.Context, api.ChatRequest) (provider.Stream, error) {
+	return s.stream, s.streamErr
 }
 
 func TestInstrumentedProvider_PassesThroughIdentity(t *testing.T) {
@@ -42,6 +48,7 @@ func TestInstrumentedProvider_Chat(t *testing.T) {
 		{"success", stubProvider{resp: api.ChatResponse{ID: "chatcmpl-1"}}, "success"},
 		{"error", stubProvider{err: &provider.Error{Provider: "openai", StatusCode: 503}}, "error"},
 		{"network error", stubProvider{err: errors.New("connection refused")}, "error"},
+		{"client left", stubProvider{err: context.Canceled}, "canceled"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

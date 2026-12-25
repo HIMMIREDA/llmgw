@@ -1,8 +1,10 @@
 package api
 
+const ObjectChatChunk = "chat.completion.chunk"
+
 type ChatChunk struct {
 	ID      string        `json:"id"`
-	Object  string        `json:"object"`  // "chat.completion.chunk"
+	Object  string        `json:"object"`  // ObjectChatChunk
 	Created int64         `json:"created"` // unix seconds
 	Model   string        `json:"model"`
 	Choices []ChunkChoice `json:"choices"`
