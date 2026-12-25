@@ -92,6 +92,18 @@ for chunk in stream:
         print(chunk.choices[0].delta.content or "", end="", flush=True)
 ```
 
+### Tools and images
+
+Both work with every provider. For Anthropic, llmgw translates the tools, the tool calls and the images. The two scripts need [uv](https://docs.astral.sh/uv/) and a real model from your `config.yaml`, because the mock provider can't call tools or see images:
+
+```bash
+uv run examples/tools.py YOUR_MODEL
+uv run examples/image.py YOUR_MODEL docs/images/grafana.png "What does this dashboard show?"
+```
+
+- [`examples/tools.py`](examples/tools.py): the model calls a Python function, gets the results and answers.
+- [`examples/image.py`](examples/image.py): sends a local image as base64. Use a model that accepts images.
+
 ## Architecture
 
 ```mermaid
@@ -347,6 +359,7 @@ internal/ratelimit   token bucket, in memory and in Redis
 internal/usage       prices, cost, Postgres store, async recorder
 internal/metric      Prometheus metrics
 bench                k6 load test and its gateway configs
+examples             Python scripts for tools and images
 deploy               Docker Compose, Prometheus, Grafana
 ```
 
@@ -355,7 +368,7 @@ deploy               Docker Compose, Prometheus, Grafana
 **v0.2.0**
 - [x] Streaming responses (SSE)
 - [x] Load tests with k6 and Go benchmarks
-- [ ] Function calling and image input examples
+- [x] Function calling and image input examples
 
 **Ideas for later**: circuit breaker, API to manage client keys, OpenTelemetry tracing, embeddings, Gemini provider, Kafka pipeline for usage events.
 
